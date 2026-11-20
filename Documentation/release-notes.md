@@ -661,7 +661,7 @@ content:
 ## Release Notes for 2.11.3
 #### March 03, 2022
 * Features
-  * Delegate for reacting on in-app message action clicks - check [In-app messages documentation](./IN_APP_MESSAGES.md) 
+  * Delegate for reacting on in-app message action clicks - check [In-app messages documentation](https://documentation.bloomreach.com/engagement/docs/ios-sdk-in-app-messages) 
 
 ## Release Notes for 2.11.2
 #### January 13, 2022
@@ -709,7 +709,7 @@ content:
   * **BREAKING CHANGE:**
   The SDK now processes notification open events that start the application. Before, the app had to running and minimized for the notification to be processed.
   To respond to notifications that start the application, the SDK needs to run some processing in `application:didFinishLaunchingWithOptions`.
-  `ExponeaAppDelegate` now implements this method where it processes the notification and sets notification center delegate. Your `AppDelegate application:didFinishLaunchingWithOptions` now requires a `override` keyword and a **call to super** `super.application(application, didFinishLaunchingWithOptions: launchOptions)`. Calling `Exponea.shared.pushNotificationsDelegate = self` is no longer required. See [push notifications documentation](./Guide/PUSH_QUICKSTART.md) for more details.
+  `ExponeaAppDelegate` now implements this method where it processes the notification and sets notification center delegate. Your `AppDelegate application:didFinishLaunchingWithOptions` now requires a `override` keyword and a **call to super** `super.application(application, didFinishLaunchingWithOptions: launchOptions)`. Calling `Exponea.shared.pushNotificationsDelegate = self` is no longer required. See [push notifications documentation](https://documentation.bloomreach.com/engagement/docs/ios-sdk-push-notifications) for more details.
   * Fixed: Events are now sorted based on timestamp before uploading to Exponea servers.
 
 
@@ -740,7 +740,7 @@ content:
   * Default properties that are tracked with every event can be changed at runtime by setting `Exponea.shared.defaultProperties` property.
   * In-app messages definitions are re-downloaded every time the customer is identified. After customer identification, the set of in-app messages available for the customer may change due to targeting.
 * Bug Fixes
-  * **BREAKING CHANGE:** The SDK can only be configured once. Reconfiguration of the SDK caused some of the handlers to be registered multiple times which then resulted in automatic events to be tracked multiple times. You should be able to change most of the setting on the fly. To change project tokens, you can use `anonymize()` method (see [ANONYMIZE.md](./ANONYMIZE.md))
+  * **BREAKING CHANGE:** The SDK can only be configured once. Reconfiguration of the SDK caused some of the handlers to be registered multiple times which then resulted in automatic events to be tracked multiple times. You should be able to change most of the setting on the fly. To change project tokens, you can use `anonymize()` method (see [ANONYMIZE.md](https://documentation.bloomreach.com/engagement/docs/ios-sdk-tracking#anonymize))
   * When a push notification was opened before the SDK was configured(e.g. the app was killed in the background) it was not processed - no event was tracked, action was not resolved. This issue is resolved by saving the “push opening event” until the SDK in configured and tracking/performing action once the SDK is ready.
 
 
@@ -748,7 +748,7 @@ content:
 #### August 07, 2020
 * Features
   * Support for new in-app message delay and timeout fields soon to be available in Exponea web app.
-  * Troubleshooting guide for [In-app messages](IN_APP_MESSAGES.md).
+  * Troubleshooting guide for [In-app messages](https://documentation.bloomreach.com/engagement/docs/ios-sdk-in-app-messages).
   * **BREAKING CHANGE**: tracking of event properties with array and object type has been overhauled, supporting nesting. The API has changed slightly, but should not affect most developers, since array/object property type is rarely used.
   * Swift 5 added to list of supported swift versions in podspec.
 * Bug Fixes
@@ -762,7 +762,7 @@ content:
 ## Release Notes for 2.7.0
 #### July 20, 2020
 * Features
-  * **DEPRECATION NOTICE**: Automatic push notifications are now deprecated. Please check the [Push notification](./PUSH.md) documentation to see new setup instructions. In most cases, just extending `ExponeaAppDelegate` should be enough. The reason for this change is to remove method swizzling that causes issues when multiple SDKs that handle push notifications are integrated into one application. This way you're more in control of the push notification flow.
+  * **DEPRECATION NOTICE**: Automatic push notifications are now deprecated. Please check the [Push notification](https://documentation.bloomreach.com/engagement/docs/ios-sdk-push-notifications) documentation to see new setup instructions. In most cases, just extending `ExponeaAppDelegate` should be enough. The reason for this change is to remove method swizzling that causes issues when multiple SDKs that handle push notifications are integrated into one application. This way you're more in control of the push notification flow.
   * Silent push notifications support. You're now able to send background updates to your application and respond to them by implementing `silentPushNotificationReceived` method on `PushNotificationManagerDelegate`. Delivery of silent push notifications is tracked to Exponea backend.
   * SDK now supports animated GIFs in push notifications. We advice to keep the images small, official attachment size limit is 10MB, but there is no guarantee.
   * When the application is started from a push notification, resulting session will contain UTM parameters.
@@ -783,11 +783,11 @@ content:
 ## Release Notes for 2.6.2
 #### May 01, 2020
 * Features
-  * Switching projects in `anonymize()` method. If you need to switch projects, you can use `anonymize()` method to create a new customer and start fresh tracking into a new project. Please see [ANONYMIZE.md](./ANONYMIZE.md) for more information.
+  * Switching projects in `anonymize()` method. If you need to switch projects, you can use `anonymize()` method to create a new customer and start fresh tracking into a new project. Please see [ANONYMIZE.md](https://documentation.bloomreach.com/engagement/docs/ios-sdk-tracking#anonymize) for more information.
   * Retrieve the cookie of the current customer used for tracking by calling `Exponea.shared.customerCookie`.
   * Improved logging for in-app messages explaining why each message should/shouldn’t be displayed.
 * Bug Fixes
-  * Fixed: Tracking to multiple projects. It now requires both project token and authorization token. Please see [CONFIG.md](./CONFIG.md) for more information.
+  * Fixed: Tracking to multiple projects. It now requires both project token and authorization token. Please see [CONFIG.md](https://documentation.bloomreach.com/engagement/docs/ios-sdk-configuration) for more information.
   * Removed: Legacy banners implementation that wasn’t working properly.
 
 ## Release Notes for 2.6.1
@@ -812,7 +812,7 @@ content:
 ## Release Notes for 2.5.2
 #### January 10, 2020
 * Bug Fixes
-  * Fixed: Fetch recommendations functionality was calling obsolete endpoint. (see [FETCH.md](./FETCH.md))
+  * Fixed: Fetch recommendations functionality was calling obsolete endpoint. (see [FETCH.md](https://documentation.bloomreach.com/engagement/docs/ios-sdk-fetch-data#fetch-recommendations))
   * Fixed: Notification image was not displayed when notification did not contain any action buttons.
 
 ## Release Notes for 2.5.1
@@ -843,7 +843,7 @@ content:
 ### 2.3.0
 #### September 30, 2019
 * Features
-	* [Universal link tracking](./UNIVERSAL_LINK.md): SDK can now track app opens from Universal link. Sessions that are started from Universal link contain campaign data.
+	* [Universal link tracking](https://documentation.bloomreach.com/engagement/docs/ios-sdk-universal-links): SDK can now track app opens from Universal link. Sessions that are started from Universal link contain campaign data.
 * Bug Fixes
   * The SDK is now better at handling parallel tasks which lead to nasty crashes in the past.  
   * Fixed: Internal event database thread-safety issues that caused random crashes in previous versions. Database layer only exposes immutable projections of database objects to the outside world. All operations on those objects have to be performed using Database layer itself.
@@ -857,11 +857,11 @@ content:
 	- deeplinks which are not a valid URL will not produce a crash on NSUserActivity continuation (eg. MYLINK::HOME:SCREEN:1)
 
 ### 2.2.1
-* Added option to define default properties (see [FETCH.md](./CONFIG.md))
+* Added option to define default properties (see [FETCH.md](https://documentation.bloomreach.com/engagement/docs/ios-sdk-configuration))
 * Example app updated to use default properties
 
 ### 2.2.0
-* Added option to fetch consent cateogires (see [FETCH.md](./FETCH.md))
+* Added option to fetch consent cateogires (see [FETCH.md](https://documentation.bloomreach.com/engagement/docs/ios-sdk-fetch-data#fetch-consent-categories))
 * Raised Swift version to 5.0
 * Various small improvements
 
@@ -880,7 +880,7 @@ content:
 ### 2.1.0
 
 * Track additional parameters on automatic push notification clicked tracking
-* Add support for tracking push delivered notifications when they are delivered even withou the user opening them, please [see this guide](./PUSH.md) on how to set this up
+* Add support for tracking push delivered notifications when they are delivered even withou the user opening them, please [see this guide](https://documentation.bloomreach.com/engagement/docs/ios-sdk-push-notifications) on how to set this up
 
 ### 2.0.1
 
@@ -955,12 +955,12 @@ content:
 ### 1.1.1
 
 * Failed requests will now be retried
-* Add option to configure the maximum amount of retries (see [Config](./CONFIG.md))
+* Add option to configure the maximum amount of retries (see [Config](https://documentation.bloomreach.com/engagement/docs/ios-sdk-configuration))
 * Documentation improvements
 
 ### 1.1.0
 
-* [Anonymize feature](./ANONYMIZE.md)
+* [Anonymize feature](https://documentation.bloomreach.com/engagement/docs/ios-sdk-tracking#anonymize)
 * Dependencies update
 * Crash bugfixes related to CoreData threading
 * Various other improvements and bugfixes

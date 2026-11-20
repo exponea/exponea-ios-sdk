@@ -67,7 +67,7 @@ This page provides an overview of all configuration parameters for the SDK and s
   * Default value: `60.0` seconds.
   * The minimum value is `5.0` seconds.
   * The **recommended** maximum value is `120.0` seconds, but the **absolute** max is `180.0` seconds. Higher will cause iOS to kill the session.
-  * Read more about [Tracking Sessions](tracking#session)
+  * Read more about [Tracking Sessions](https://documentation.bloomreach.com/engagement/docs/ios-sdk-tracking#sessions)
 
 * `automaticPushNotificationTracking` - DEPRECATED
   * Controls if the SDK will handle push notifications automatically using method swizzling. This feature has been deprecated since its use of method swizzling can cause issues in case the host application uses multiple SDKs that do the same.
