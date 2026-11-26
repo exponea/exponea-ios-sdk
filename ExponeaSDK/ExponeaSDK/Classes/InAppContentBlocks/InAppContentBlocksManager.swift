@@ -103,6 +103,7 @@ final class InAppContentBlocksManager: NSObject {
     private let sessionStart = Date()
     private let provider: InAppContentBlocksDataProviderType & InAppContentBlocksETagDataProviding
     private let etagStore: InAppContentBlocksETagStore
+    private let imageCache: InAppMessagesCacheType
     private let batchKeyIndexLock = NSLock()
     private var _batchKeysByPlaceholder: [String: Set<String>] = [:]
     @Atomic private var coalescedRefreshKeys: Set<String> = []
@@ -263,16 +264,19 @@ final class InAppContentBlocksManager: NSObject {
     override init() {
         self.provider = InAppContentBlocksDataProvider()
         self.etagStore = UserDefaultsETagStore()
+        self.imageCache = InAppMessagesCache()
         super.init()
         commonInit()
     }
 
     init(
         provider: InAppContentBlocksDataProviderType & InAppContentBlocksETagDataProviding,
-        etagStore: InAppContentBlocksETagStore
+        etagStore: InAppContentBlocksETagStore,
+        imageCache: InAppMessagesCacheType = InAppMessagesCache()
     ) {
         self.provider = provider
         self.etagStore = etagStore
+        self.imageCache = imageCache
         super.init()
         commonInit()
     }
@@ -1014,13 +1018,20 @@ extension InAppContentBlocksManager:
         }
     }
 
-    func invalidatePlaceholders(_ placeholderIds: [String]) {
+    func invalidatePlaceholders(_ placeholderIds: [String], removeImages: Bool) {
         guard !placeholderIds.isEmpty else { return }
         _cacheGeneration.changeValue { $0 &+= 1 }
 
+        var invalidatedHtmlByMessageId: [String: String] = [:]
         for placeholderId in placeholderIds {
             _inAppContentBlockMessages.changeValue { messages in
                 for index in messages.indices where messages[index].placeholders.contains(placeholderId) {
+                    // Personalized HTML is preferred, so read it before it is cleared.
+                    if removeImages,
+                       invalidatedHtmlByMessageId[messages[index].id] == nil,
+                       let html = messages[index].personalizedMessage?.content?.html ?? messages[index].content?.html {
+                        invalidatedHtmlByMessageId[messages[index].id] = html
+                    }
                     messages[index].personalizedMessage = nil
                     messages[index].normalizedResult = nil
                 }
@@ -1030,6 +1041,9 @@ extension InAppContentBlocksManager:
         }
 
         evictETags(forPlaceholderIds: placeholderIds)
+        // Images can be replaced at the same URL, so drop them and let the next render download them again.
+        Set(invalidatedHtmlByMessageId.values.flatMap { HtmlNormalizer($0).collectRenderResources().imageUrls })
+            .forEach(imageCache.deleteImage(at:))
     }
 
     private func evictETags(forPlaceholderIds placeholderIds: [String]) {

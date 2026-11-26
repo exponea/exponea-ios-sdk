@@ -267,6 +267,25 @@ class RuntimeInContentBlockControllerLifecycleSpec: QuickSpec {
                 }
             }
 
+            it("asks the manager to remove images on explicit invalidate but not on customer change") {
+                manager.prefetchAvailabilityAfterFetch = .ready
+
+                waitUntil(timeout: .seconds(3)) { done in
+                    Task {
+                        _ = await controller.prefetch(ids: ["ph1"])
+                        controller.invalidate(ids: ["ph1"], reason: "lifecycle_test", mode: .lazy)
+                        try await Task.sleep(nanoseconds: 200_000_000)
+                        expect(manager.invalidationRemoveImagesFlags.last).to(beTrue())
+
+                        _ = await controller.prefetch(ids: ["ph1"])
+                        controller.prepareForCustomerChange()
+                        expect(manager.invalidatedPlaceholderIds.last).to(equal(["ph1"]))
+                        expect(manager.invalidationRemoveImagesFlags.last).to(beFalse())
+                        done()
+                    }
+                }
+            }
+
             it("is a no-op when no ids are known") {
                 controller.invalidate(
                     ids: controller.knownIds,

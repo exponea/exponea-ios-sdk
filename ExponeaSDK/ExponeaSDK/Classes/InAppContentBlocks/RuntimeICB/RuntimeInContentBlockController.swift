@@ -10,7 +10,8 @@ import Foundation
 
 protocol RuntimeInContentBlockManagerType {
     func availabilityForPlaceholder(id: String) -> InAppContentBlockAvailability
-    func invalidatePlaceholders(_ ids: [String])
+    /// `removeImages` is true only for an explicit `invalidate`, matching Android.
+    func invalidatePlaceholders(_ ids: [String], removeImages: Bool)
     func prefetchRuntimePlaceholdersWithIds(
         ids: [String],
         completion: @escaping (RuntimeInContentBlockPrefetchOutcome) -> Void
@@ -168,7 +169,7 @@ public final class RuntimeInContentBlockController: RuntimeInContentBlockControl
 
         dispatchQueue.async {
             self.logInvalidate(reason: reason, ids: ids, mode: mode)
-            self.manager.invalidatePlaceholders(ids)
+            self.manager.invalidatePlaceholders(ids, removeImages: true)
             self.applyInvalidateStateChanges(for: ids, mode: mode)
             self.refetchAfterInvalidateIfNeeded(ids: ids, mode: mode)
         }
@@ -279,7 +280,7 @@ public final class RuntimeInContentBlockController: RuntimeInContentBlockControl
         inFlightDueToInvalidation.removeAll()
         invalidationModes.removeAll()
         if !knownIds.isEmpty {
-            manager.invalidatePlaceholders(knownIds)
+            manager.invalidatePlaceholders(knownIds, removeImages: false)
         }
         for (_, waiters) in pending {
             for waiter in waiters {
@@ -426,11 +427,11 @@ public final class RuntimeInContentBlockController: RuntimeInContentBlockControl
                         let lazyStale = staleFetchIds.filter { self.invalidationModes[$0] == .lazy }
                         for id in staleFetchIds { self.invalidationModes.removeValue(forKey: id) }
                         if !eagerStale.isEmpty {
-                            self.manager.invalidatePlaceholders(eagerStale)
+                            self.manager.invalidatePlaceholders(eagerStale, removeImages: false)
                             self.performPrefetchOnQueue(ids: eagerStale, dueToInvalidation: true)
                         }
                         if !lazyStale.isEmpty {
-                            self.manager.invalidatePlaceholders(lazyStale)
+                            self.manager.invalidatePlaceholders(lazyStale, removeImages: false)
                             // State was already removed in applyInvalidateStateChanges; the next
                             // caller-initiated access (prefetch / availability) will start the fetch.
                         }

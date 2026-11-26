@@ -34,6 +34,10 @@ final class MockInAppMessagesCache: InAppMessagesCacheType {
         _images.changeValue { $0 = $0.filter { except.contains($0.key) } }
     }
 
+    func deleteImage(at imageUrl: String) {
+        _images.changeValue { $0.removeValue(forKey: imageUrl) }
+    }
+
     func hasImageData(at imageUrl: String) -> Bool {
         return images[imageUrl] != nil
     }

@@ -630,13 +630,6 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
             )
             self.cache.saveInAppMessages(inAppMessages: response.data ?? [])
             self.trackTelemetry(response.data ?? [])
-            self.cache.deleteImages(except: response.data?.compactMap { message in
-                if message.oldPayload != nil {
-                    return message.oldPayload?.imageUrl
-                } else {
-                    return message.payload?.imageUrl
-                }
-            } ?? [])
             completion?()
         }
     }
@@ -670,13 +663,6 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
                                     )
                                     self.cache.saveInAppMessages(inAppMessages: messages)
                                     self.trackTelemetry(messages)
-                                    self.cache.deleteImages(except: response.data?.compactMap { message in
-                                        if message.oldPayload != nil {
-                                            return message.oldPayload?.imageUrl
-                                        } else {
-                                            return message.payload?.imageUrl
-                                        }
-                                    } ?? [])
                                     continuation.resume(returning: true)
                                 }
                             } else {
@@ -785,7 +771,6 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
                !eventCustomerIdsMatchForInApp(event: pending, current: event.customerIds) {
                 await flowState.clearReplayState()
             }
-            clearImagesAndFonts()
             await flowState.setIdentifyInProcess(true)
             await isFlushDone()
             await addToPendingShowRequest(event: event)

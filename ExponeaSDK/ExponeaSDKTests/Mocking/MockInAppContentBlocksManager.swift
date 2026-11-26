@@ -18,6 +18,7 @@ final class MockInAppContentBlocksManager:
     private(set) var prefetchCallCount = 0
     private(set) var prefetchedIds: [String] = []
     private(set) var invalidatedPlaceholderIds: [[String]] = []
+    private(set) var invalidationRemoveImagesFlags: [Bool] = []
     private(set) var catalogLoadCallCount = 0
     private(set) var anonymizeCallCount = 0
     private let availabilityLock = NSLock()
@@ -45,9 +46,10 @@ final class MockInAppContentBlocksManager:
         availabilityByPlaceholder[id] ?? .empty
     }
 
-    func invalidatePlaceholders(_ placeholderIds: [String]) {
+    func invalidatePlaceholders(_ placeholderIds: [String], removeImages: Bool) {
         availabilityLock.withLock {
             invalidatedPlaceholderIds.append(placeholderIds)
+            invalidationRemoveImagesFlags.append(removeImages)
             for id in placeholderIds {
                 _availabilityByPlaceholder.removeValue(forKey: id)
             }
@@ -199,6 +201,7 @@ final class MockInAppContentBlocksManager:
             prefetchCallCount = 0
             prefetchedIds = []
             invalidatedPlaceholderIds = []
+            invalidationRemoveImagesFlags = []
             catalogLoadCallCount = 0
             anonymizeCallCount = 0
             prefetchDelay = 0

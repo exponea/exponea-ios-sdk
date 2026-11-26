@@ -79,6 +79,52 @@ class InAppMessagesManagerSpec: QuickSpec {
             trackingManager.customerIds = customer1
         }
 
+        describe("Shared image cache") {
+            // Content blocks and App Inbox store their HTML images in the same cache.
+            let otherFeatureImageUrl = "https://example.com/content-block-image.png"
+            let imageData = "mock data".data(using: .utf8)!
+            var previousTrackingManager: TrackingManagerType?
+
+            // The fetch saves messages only for the current customer of the shared instance.
+            beforeEach {
+                previousTrackingManager = Exponea.shared.trackingManager
+                Exponea.shared.trackingManager = trackingManager
+            }
+
+            afterEach {
+                Exponea.shared.trackingManager = previousTrackingManager
+            }
+
+            it("keeps images of other features after an in-app message fetch") {
+                cache.saveImageData(at: otherFeatureImageUrl, data: imageData)
+                waitUntil(timeout: .seconds(3)) { done in
+                    Task {
+                        try? await manager.isFetchInAppMessagesDone(for: [.customerIds(customer1)])
+                        done()
+                    }
+                }
+                expect(cache.getInAppMessages().count).to(equal(1))
+                expect(cache.hasImageData(at: otherFeatureImageUrl)).to(beTrue())
+            }
+
+            it("keeps images of other features after identify customer") {
+                cache.saveImageData(at: otherFeatureImageUrl, data: imageData)
+                waitUntil(timeout: .seconds(3)) { done in
+                    manager.onEventOccurred(of: .identifyCustomer, for: [.customerIds(customer1)]) { state in
+                        if case .identifyFetch = state { done() }
+                    }
+                }
+                expect(cache.getInAppMessages().count).toEventually(equal(1), timeout: .seconds(3))
+                expect(cache.hasImageData(at: otherFeatureImageUrl)).to(beTrue())
+            }
+
+            it("removes all images on anonymize") {
+                cache.saveImageData(at: otherFeatureImageUrl, data: imageData)
+                manager.anonymize()
+                expect(cache.hasImageData(at: otherFeatureImageUrl)).to(beFalse())
+            }
+        }
+
         describe("Load") {
             it("Try to append pending request during identify customer") {
                 waitUntil(timeout: .seconds(3), action: { done in

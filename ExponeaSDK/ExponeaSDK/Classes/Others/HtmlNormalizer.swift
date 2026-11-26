@@ -743,10 +743,23 @@ public class HtmlNormalizer {
 
 }
 
-private final class OfflineResourceSchemeHandler: NSObject, WKURLSchemeHandler {
+final class OfflineResourceSchemeHandler: NSObject, WKURLSchemeHandler {
 
-    private let imageCache: InAppMessagesCacheType = InAppMessagesCache()
+    private let imageCache: InAppMessagesCacheType
     private let fontCache: FileCacheType = FileCache()
+    // Tasks waiting for a download. WebKit calls start and stop on the main thread, so no lock is needed.
+    private var pendingTasks = Set<ObjectIdentifier>()
+    // Caps the whole download, not only idle time, and keeps the host app's cookies and URLCache out of it.
+    private static let downloadSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 10
+        return URLSession(configuration: config)
+    }()
+
+    init(imageCache: InAppMessagesCacheType = InAppMessagesCache()) {
+        self.imageCache = imageCache
+    }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         guard let requestUrl = urlSchemeTask.request.url,
@@ -762,22 +775,72 @@ private final class OfflineResourceSchemeHandler: NSObject, WKURLSchemeHandler {
             resourceData = getFontData(resource.sourceUrl)
         }
         guard let resourceData = resourceData else {
-            fail(urlSchemeTask, message: "Cannot load offline resource \(resource.sourceUrl)")
+            if resource.type == .image,
+               let downloadUrl = URL(safeString: resource.sourceUrl),
+               ["http", "https"].contains(downloadUrl.scheme?.lowercased() ?? "") {
+                Exponea.logger.log(
+                    .verbose,
+                    message: "[HTML] Image \(resource.sourceUrl) is not in cache, downloading it"
+                )
+                downloadImage(resource.sourceUrl, from: downloadUrl, for: urlSchemeTask, requestUrl: requestUrl)
+            } else {
+                fail(urlSchemeTask, message: "Cannot load offline resource \(resource.sourceUrl)")
+            }
             return
         }
-        let response = URLResponse(
-            url: requestUrl,
-            mimeType: detectMimeType(resource.type, sourceUrl: resource.sourceUrl),
-            expectedContentLength: resourceData.count,
-            textEncodingName: nil
-        )
-        urlSchemeTask.didReceive(response)
-        urlSchemeTask.didReceive(resourceData)
-        urlSchemeTask.didFinish()
+        finish(urlSchemeTask, requestUrl: requestUrl, resource: resource, data: resourceData)
     }
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
-        // No-op. The scheme handler serves cache-only resources and does not own async work.
+        pendingTasks.remove(ObjectIdentifier(urlSchemeTask))
+    }
+
+    private func finish(
+        _ urlSchemeTask: WKURLSchemeTask,
+        requestUrl: URL,
+        resource: (sourceUrl: String, type: HtmlNormalizer.OfflineResourceType),
+        data: Data
+    ) {
+        let response = URLResponse(
+            url: requestUrl,
+            mimeType: detectMimeType(resource.type, sourceUrl: resource.sourceUrl),
+            expectedContentLength: data.count,
+            textEncodingName: nil
+        )
+        urlSchemeTask.didReceive(response)
+        urlSchemeTask.didReceive(data)
+        urlSchemeTask.didFinish()
+    }
+
+    // The image cache can be emptied while stored HTML still points to it, so a miss loads from the network.
+    private func downloadImage(
+        _ source: String,
+        from downloadUrl: URL,
+        for urlSchemeTask: WKURLSchemeTask,
+        requestUrl: URL
+    ) {
+        let taskId = ObjectIdentifier(urlSchemeTask)
+        pendingTasks.insert(taskId)
+        Self.downloadSession.dataTask(with: downloadUrl) { [weak self] data, response, _ in
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let imageData = (200..<300).contains(statusCode) && data?.isEmpty == false ? data : nil
+            if let imageData = imageData {
+                self?.imageCache.saveImageData(at: source, data: imageData)
+            }
+            DispatchQueue.main.async {
+                // WebKit raises an exception when a stopped task is answered.
+                guard let self = self, self.pendingTasks.remove(taskId) != nil else { return }
+                guard let imageData = imageData else {
+                    self.fail(urlSchemeTask, message: "Cannot load offline resource \(source)")
+                    return
+                }
+                Exponea.logger.log(
+                    .verbose,
+                    message: "[HTML] Image \(source) downloaded after cache miss (\(imageData.count) bytes)"
+                )
+                self.finish(urlSchemeTask, requestUrl: requestUrl, resource: (source, .image), data: imageData)
+            }
+        }.resume()
     }
 
     private func getImageData(_ sourceUrl: String) -> Data? {
@@ -1051,12 +1114,16 @@ internal final class HtmlRenderResourcePreloader {
         let missingImages = resources.imageUrls.filter { imageCache.hasImageData(at: $0) == false }
         let missingFonts = resources.fontUrls.filter { fontCache.hasFileData(at: $0) == false }
         if !missingImages.isEmpty {
-            Exponea.logger.log(.warning, message: "[HTML] Missing offline images: \(missingImages.joined(separator: ","))")
+            Exponea.logger.log(
+                .verbose,
+                message: "[HTML] Images to download on display: \(missingImages.joined(separator: ","))"
+            )
         }
         if !missingFonts.isEmpty {
             Exponea.logger.log(.warning, message: "[HTML] Missing offline fonts: \(missingFonts.joined(separator: ","))")
         }
-        return missingImages.isEmpty && missingFonts.isEmpty
+        // An image removed from the cache after its download is loaded again by the offline resource handler.
+        return missingFonts.isEmpty
     }
 
     private static func isSuccessful(_ response: URLResponse?) -> Bool {

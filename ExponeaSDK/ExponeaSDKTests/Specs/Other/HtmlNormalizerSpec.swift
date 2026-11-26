@@ -10,6 +10,7 @@ import Nimble
 import Quick
 import Mockingjay
 import SwiftSoup
+import WebKit
 
 @testable import ExponeaSDKShared
 @testable import ExponeaSDK
@@ -1013,6 +1014,19 @@ final class HtmlNormalizerSpec: QuickSpec {
             expect(fontCache.getFileData(at: fontUrl)).to(beNil())
         }
 
+        it("accepts resources whose image was removed from the cache, but not a missing font") {
+            let preloader = HtmlRenderResourcePreloader(
+                imageCache: MockInAppMessagesCache(),
+                fontCache: MockFileCache()
+            )
+            let imageUrl = "https://cdn.example.com/removed.png"
+            expect(preloader.validate(resources: RenderResources(imageUrls: [imageUrl], fontUrls: []))).to(beTrue())
+            expect(preloader.validate(resources: RenderResources(
+                imageUrls: [imageUrl],
+                fontUrls: ["https://cdn.example.com/missing.woff2"]
+            ))).to(beFalse())
+        }
+
         it("does not preload render resources from the main thread") {
             let result = HtmlRenderResourcePreloader(
                 imageCache: MockInAppMessagesCache(),
@@ -1116,6 +1130,126 @@ final class HtmlNormalizerSpec: QuickSpec {
             expect(encoded).to(beNil())
         }
 
+        // MARK: - OfflineResourceSchemeHandler cache miss
+
+        describe("offline resource scheme handler") {
+            let imageUrl = "https://cdn.example.com/images/cache-miss.png"
+            let imageData = Data([1, 2, 3])
+
+            func makeTask(sourceUrl: String = imageUrl) -> MockURLSchemeTask {
+                let encoded = HtmlNormalizer.encodeOfflineResourceUrl(sourceUrl: sourceUrl, type: "image") ?? ""
+                return MockURLSchemeTask(request: URLRequest(url: URL(string: encoded)!))
+            }
+
+            func stubImage(statusCode: Int) {
+                MockingjayProtocol.addStub(
+                    matcher: { $0.url?.absoluteString == imageUrl },
+                    builder: { _ in
+                        let response = HTTPURLResponse(
+                            url: URL(string: imageUrl)!,
+                            statusCode: statusCode,
+                            httpVersion: nil,
+                            headerFields: nil
+                        )!
+                        return .success(response, .content(imageData))
+                    }
+                )
+            }
+
+            afterEach {
+                MockingjayProtocol.removeAllStubs()
+            }
+
+            it("serves a cached image without a download") {
+                let cache = MockInAppMessagesCache()
+                cache.saveImageData(at: imageUrl, data: imageData)
+                let task = makeTask()
+                OfflineResourceSchemeHandler(imageCache: cache).webView(WKWebView(), start: task)
+                expect(task.receivedData).to(equal(imageData))
+                expect(task.finished).to(beTrue())
+            }
+
+            it("downloads and caches the image when it is missing from the cache") {
+                stubImage(statusCode: 200)
+                let cache = MockInAppMessagesCache()
+                let handler = OfflineResourceSchemeHandler(imageCache: cache)
+                let task = makeTask()
+                handler.webView(WKWebView(), start: task)
+                expect(task.finished).toEventually(beTrue())
+                expect(task.receivedData).to(equal(imageData))
+                expect(task.error).to(beNil())
+                expect(cache.getImageData(at: imageUrl)).to(equal(imageData))
+            }
+
+            it("fails the task when the download fails") {
+                stubImage(statusCode: 404)
+                let cache = MockInAppMessagesCache()
+                let handler = OfflineResourceSchemeHandler(imageCache: cache)
+                let task = makeTask()
+                handler.webView(WKWebView(), start: task)
+                expect(task.error).toEventuallyNot(beNil())
+                expect(task.finished).to(beFalse())
+                expect(cache.hasImageData(at: imageUrl)).to(beFalse())
+            }
+
+            it("fails at once for an address that is not http or https") {
+                let fileUrl = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-resource.png")
+                try? imageData.write(to: fileUrl)
+                defer { try? FileManager.default.removeItem(at: fileUrl) }
+                let cache = MockInAppMessagesCache()
+                let task = makeTask(sourceUrl: fileUrl.absoluteString)
+                OfflineResourceSchemeHandler(imageCache: cache).webView(WKWebView(), start: task)
+                expect(task.error).toNot(beNil())
+                expect(task.receivedData).to(beNil())
+                expect(cache.getImageDownloadCount()).to(equal(0))
+            }
+
+            it("does not answer a task stopped during the download") {
+                stubImage(statusCode: 200)
+                let cache = MockInAppMessagesCache()
+                let handler = OfflineResourceSchemeHandler(imageCache: cache)
+                let task = makeTask()
+                let webView = WKWebView()
+                handler.webView(webView, start: task)
+                handler.webView(webView, stop: task)
+                expect(cache.getImageData(at: imageUrl)).toEventually(equal(imageData))
+                waitUntil { done in DispatchQueue.main.async { done() } }
+                expect(task.callCount).to(equal(0))
+            }
+
+            it("shows the image of prepared HTML after the in-app message cleanup emptied the image cache") {
+                stubImage(statusCode: 200)
+                let cache = MockInAppMessagesCache()
+                let preloader = HtmlRenderResourcePreloader(imageCache: cache, fontCache: MockFileCache())
+                let config = HtmlNormalizerConfig(makeResourcesOffline: true, ensureCloseButton: false)
+                var prepared: NormalizedResult?
+                waitUntil(timeout: .seconds(5)) { done in
+                    DispatchQueue.global(qos: .utility).async {
+                        prepared = preloader.prepareNormalizedHtml(
+                            html: "<html><body><img src='\(imageUrl)'></body></html>",
+                            config: config
+                        )
+                        done()
+                    }
+                }
+                let offlineUrl = HtmlNormalizer.encodeOfflineResourceUrl(sourceUrl: imageUrl, type: "image") ?? ""
+                expect(prepared?.html).to(contain(offlineUrl))
+                expect(cache.hasImageData(at: imageUrl)).to(beTrue())
+
+                cache.deleteImages(except: [])
+
+                let task = makeTask()
+                let handler = OfflineResourceSchemeHandler(imageCache: cache)
+                handler.webView(WKWebView(), start: task)
+                expect(task.finished).toEventually(beTrue())
+                expect(task.receivedData).to(equal(imageData))
+                expect(task.error).to(beNil())
+                // A cleanup between the preload and this check must not drop the block.
+                cache.deleteImages(except: [])
+                expect(preloader.validate(resources: RenderResources(imageUrls: [imageUrl], fontUrls: []))).to(beTrue())
+            }
+        }
+
         it("offline resource encode/decode roundtrip via normalize produces valid cache URLs") {
             let imageUrl = "https://cdn.example.com/roundtrip-test-\(UUID().uuidString).png"
             let html = "<html><body><img src='\(imageUrl)'></body></html>"
@@ -1158,5 +1292,36 @@ private final class MockFileCache: FileCacheType {
 
     func clear() {
         _files.changeValue { $0 = [:] }
+    }
+}
+
+private final class MockURLSchemeTask: NSObject, WKURLSchemeTask {
+    let request: URLRequest
+    private(set) var receivedData: Data?
+    private(set) var finished = false
+    private(set) var error: Error?
+    private(set) var callCount = 0
+
+    init(request: URLRequest) {
+        self.request = request
+    }
+
+    func didReceive(_ response: URLResponse) {
+        callCount += 1
+    }
+
+    func didReceive(_ data: Data) {
+        callCount += 1
+        receivedData = data
+    }
+
+    func didFinish() {
+        callCount += 1
+        finished = true
+    }
+
+    func didFailWithError(_ error: Error) {
+        callCount += 1
+        self.error = error
     }
 }

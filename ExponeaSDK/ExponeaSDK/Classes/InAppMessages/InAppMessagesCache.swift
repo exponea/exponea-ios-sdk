@@ -107,6 +107,17 @@ final class InAppMessagesCache: InAppMessagesCacheType {
         }
     }
 
+    func deleteImage(at imageUrl: String) {
+        guard let directory = getCacheDirectoryURL() else {
+            return
+        }
+        try? fileManager.removeItem(
+            at: directory.appendingPathComponent(
+                FileUtils.getFileName(fileUrl: imageUrl, resourceType: Self.imageResourceType)
+            )
+        )
+    }
+
     func hasImageData(at imageUrl: String) -> Bool {
         guard let directory = getCacheDirectoryURL() else {
             Exponea.logger.log(.warning, message: "Unable to get in-app message image cache directory")

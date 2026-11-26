@@ -1882,6 +1882,7 @@ class InAppContentBlocksManagerSpec: QuickSpec {
             var testDefaults: UserDefaults!
             var testEtagStore: UserDefaultsETagStore!
             var concreteManager: InAppContentBlocksManager!
+            var imageCache: MockInAppMessagesCache!
 
             func etagCacheKey(blockIds: [String]) -> String {
                 let customerIds = (try? DatabaseManager().currentCustomer.ids) ?? [:]
@@ -1910,9 +1911,11 @@ class InAppContentBlocksManagerSpec: QuickSpec {
                 let suiteName = "test.invalidate.\(UUID().uuidString)"
                 testDefaults = UserDefaults(suiteName: suiteName)!
                 testEtagStore = UserDefaultsETagStore(defaults: testDefaults)
+                imageCache = MockInAppMessagesCache()
                 concreteManager = InAppContentBlocksManager(
                     provider: InAppContentBlocksDataProvider(),
-                    etagStore: testEtagStore
+                    etagStore: testEtagStore,
+                    imageCache: imageCache
                 )
                 (Exponea.shared as! ExponeaInternal).inAppContentBlocksManager = concreteManager
                 manager = concreteManager
@@ -1938,7 +1941,7 @@ class InAppContentBlocksManagerSpec: QuickSpec {
                 expect(concreteManager.test_heightSelectionMessageId(for: placeholderId)).to(equal(messageId))
                 expect(testEtagStore.retrieve(forKey: cacheKey)).toNot(beNil())
 
-                concreteManager.invalidatePlaceholders([placeholderId])
+                concreteManager.invalidatePlaceholders([placeholderId], removeImages: true)
 
                 expect(concreteManager.inAppContentBlockMessages.first { $0.id == messageId }?.personalizedMessage)
                     .to(beNil())
@@ -1965,7 +1968,7 @@ class InAppContentBlocksManagerSpec: QuickSpec {
                 testEtagStore.store(etag: "\"etag-b\"", forKey: cacheKeyB)
                 testEtagStore.store(etag: "\"etag-merged\"", forKey: mergedCacheKey)
 
-                concreteManager.invalidatePlaceholders(["inv-ph-a", "inv-ph-b"])
+                concreteManager.invalidatePlaceholders(["inv-ph-a", "inv-ph-b"], removeImages: true)
 
                 expect(concreteManager.inAppContentBlockMessages.first { $0.id == "inv-msg-a" }?.personalizedMessage)
                     .to(beNil())
@@ -1982,6 +1985,62 @@ class InAppContentBlocksManagerSpec: QuickSpec {
                 expect(testEtagStore.retrieve(forKey: cacheKeyA)).to(beNil())
                 expect(testEtagStore.retrieve(forKey: cacheKeyB)).to(beNil())
                 expect(testEtagStore.retrieve(forKey: mergedCacheKey)).to(beNil())
+            }
+
+            it("removes cached images of invalidated blocks so a replaced image is downloaded again") {
+                func personalized(imageUrl: String) -> PersonalizedInAppContentBlockResponse {
+                    var response = PersonalizedInAppContentBlockResponse.getSample(status: .ok, ttlSeen: Date())
+                    response.content = .init(html: "<html><body><img src='\(imageUrl)'></body></html>")
+                    return response
+                }
+                let invalidatedImageUrl = "https://example.com/invalidated-block.png"
+                let otherImageUrl = "https://example.com/other-block.png"
+                let imageData = "mock data".data(using: .utf8)!
+                seedMessage(
+                    id: "inv-msg-image",
+                    placeholders: ["inv-ph-image"],
+                    personalized: personalized(imageUrl: invalidatedImageUrl)
+                )
+                seedMessage(
+                    id: "inv-msg-other-image",
+                    placeholders: ["inv-ph-other-image"],
+                    personalized: personalized(imageUrl: otherImageUrl)
+                )
+                imageCache.saveImageData(at: invalidatedImageUrl, data: imageData)
+                imageCache.saveImageData(at: otherImageUrl, data: imageData)
+
+                concreteManager.invalidatePlaceholders(["inv-ph-image"], removeImages: true)
+
+                expect(imageCache.hasImageData(at: invalidatedImageUrl)).to(beFalse())
+                expect(imageCache.hasImageData(at: otherImageUrl)).to(beTrue())
+            }
+
+            it("removes cached images of an invalidated static block") {
+                let imageUrl = "https://example.com/static-block.png"
+                concreteManager.addMessage(SampleInAppContentBlocks.getSampleIninAppContentBlocks(
+                    id: "inv-msg-static",
+                    placeholders: ["inv-ph-static"],
+                    content: .init(html: "<html><body><img src='\(imageUrl)'></body></html>")
+                ))
+                imageCache.saveImageData(at: imageUrl, data: "mock data".data(using: .utf8)!)
+
+                concreteManager.invalidatePlaceholders(["inv-ph-static"], removeImages: true)
+
+                expect(imageCache.hasImageData(at: imageUrl)).to(beFalse())
+            }
+
+            it("keeps cached images when invalidated without image removal") {
+                let imageUrl = "https://example.com/kept-block.png"
+                var response = PersonalizedInAppContentBlockResponse.getSample(status: .ok, ttlSeen: Date())
+                response.content = .init(html: "<html><body><img src='\(imageUrl)'></body></html>")
+                seedMessage(id: "inv-msg-kept", placeholders: ["inv-ph-kept"], personalized: response)
+                imageCache.saveImageData(at: imageUrl, data: "mock data".data(using: .utf8)!)
+
+                concreteManager.invalidatePlaceholders(["inv-ph-kept"], removeImages: false)
+
+                expect(concreteManager.inAppContentBlockMessages.first { $0.id == "inv-msg-kept" }?.personalizedMessage)
+                    .to(beNil())
+                expect(imageCache.hasImageData(at: imageUrl)).to(beTrue())
             }
 
             it("leaves unrelated placeholders untouched") {
@@ -2001,7 +2060,7 @@ class InAppContentBlocksManagerSpec: QuickSpec {
                 testEtagStore.store(etag: "\"etag-target\"", forKey: targetCacheKey)
                 testEtagStore.store(etag: "\"etag-other\"", forKey: otherCacheKey)
 
-                concreteManager.invalidatePlaceholders(["inv-ph-target"])
+                concreteManager.invalidatePlaceholders(["inv-ph-target"], removeImages: true)
 
                 expect(concreteManager.inAppContentBlockMessages.first { $0.id == "inv-msg-target" }?.personalizedMessage)
                     .to(beNil())
@@ -2030,7 +2089,7 @@ class InAppContentBlocksManagerSpec: QuickSpec {
                 let cacheKey = etagCacheKey(blockIds: ["inv-msg-noop"])
                 testEtagStore.store(etag: "\"etag-noop\"", forKey: cacheKey)
 
-                concreteManager.invalidatePlaceholders([])
+                concreteManager.invalidatePlaceholders([], removeImages: true)
 
                 expect(concreteManager.inAppContentBlockMessages.first { $0.id == "inv-msg-noop" }?.personalizedMessage)
                     .toNot(beNil())
@@ -2044,13 +2103,13 @@ class InAppContentBlocksManagerSpec: QuickSpec {
 
             it("bumps cacheGeneration to fence in-flight personalization writes") {
                 let generationBefore = concreteManager.test_cacheGeneration
-                concreteManager.invalidatePlaceholders(["inv-ph-fence"])
+                concreteManager.invalidatePlaceholders(["inv-ph-fence"], removeImages: true)
                 expect(concreteManager.test_cacheGeneration).to(equal(generationBefore &+ 1))
             }
 
             it("does not bump cacheGeneration for an empty placeholder list") {
                 let generationBefore = concreteManager.test_cacheGeneration
-                concreteManager.invalidatePlaceholders([])
+                concreteManager.invalidatePlaceholders([], removeImages: true)
                 expect(concreteManager.test_cacheGeneration).to(equal(generationBefore))
             }
 
