@@ -130,6 +130,26 @@ class TrackingManagerSpec: QuickSpec {
                 expect(properties["application_id"] as? String).to(equal("default-application"))
             }
 
+            it("should attach only the allow-listed device properties to notification_state events") {
+                trackingManager.device.properties["custom_device_key"] = .string("custom-value")
+                expect {
+                    try trackingManager.trackNotificationState(
+                        pushToken: "device-token",
+                        isValid: true,
+                        description: "Permission granted"
+                    )
+                }.notTo(raiseException())
+                let stored = try! database.fetchTrackEvent()
+                    .filter { $0.eventType == Constants.EventTypes.notificationState }
+                expect(stored.count).to(equal(1))
+                let properties = stored.first?.dataTypes.properties ?? [:]
+                expect(Set(properties.keys)).to(equal([
+                    "os_name", "os_version", "sdk", "sdk_version", "device_model", "device_type", "app_version",
+                    "application_id", "device_id", "platform", "push_notification_token", "valid", "description"
+                ]))
+                expect(properties["platform"] as? String).to(equal("ios"))
+            }
+
             context("updateLastEvent") {
                 it("should do nothing without events") {
                     let updateData = DataType.properties(["testkey": .string("testvalue")])

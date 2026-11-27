@@ -197,6 +197,12 @@ extension TrackingManager: TrackingManagerType {
         try trackInternal(type, with: data, trackingAllowed: true)
     }
     
+    /// Device snapshot keys sent on notification_state, aligned with Android `DeviceProperties.toHashMap()`.
+    /// `application_id` and `device_id` are added to every event in `trackInternal`.
+    private static let notificationStateDeviceKeys: Set<String> = [
+        "os_name", "os_version", "sdk", "sdk_version", "device_model", "device_type", "app_version"
+    ]
+
     public func trackNotificationState(pushToken: String?, isValid: Bool, description: String) throws {
         if let pushToken {
             let data: [String: JSONValue] = [
@@ -206,12 +212,13 @@ extension TrackingManager: TrackingManagerType {
             // Carry the SDK-collected device snapshot (sdk_version, os_version, app_version,
             // device_model, …) on notification_state events so backend & analytics can
             // correlate token reachability issues with the originating device. Default
-            // properties remain gated by `canUseDefaultProperties`; only the SDK-owned
-            // device snapshot is attached here.
+            // properties remain gated by `canUseDefaultProperties`; only the allow-listed
+            // device snapshot is attached here, and only to the event (see `storeTrackEvent`).
+            let deviceSnapshot = device.properties.filter { Self.notificationStateDeviceKeys.contains($0.key) }
             try trackInternal(
                 .notificationState,
                 with: [
-                    .properties(device.properties),
+                    .properties(deviceSnapshot),
                     .properties(data),
                     .pushNotificationToken(
                         token: pushToken,
@@ -324,7 +331,13 @@ extension TrackingManager: TrackingManagerType {
                 try database.trackEvent(with: payload, into: project)
             }
         case .notificationState:
-            try database.identifyCustomer(with: payload, into: project)
+            // The customer update only persists the push token locally; event properties
+            // (device snapshot, platform, description) must not become customer properties.
+            let customerPayload = payload.filter {
+                if case .properties = $0 { return false }
+                return true
+            }
+            try database.identifyCustomer(with: customerPayload, into: project)
             try database.trackEvent(with: payload, into: project)
         }
     }

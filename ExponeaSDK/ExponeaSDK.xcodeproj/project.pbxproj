@@ -408,6 +408,7 @@
 		65211AE0ED80BE04FB3EC1A4 /* ContentBlocksRepresentables.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1706237CD2769D2D6CA653E /* ContentBlocksRepresentables.swift */; };
 		68979D4EA1DF675FCEDE4BF4 /* FlushingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E82D8EAC14AC5243E9A9B75 /* FlushingView.swift */; };
 		6B4040A1000000000000A101 /* AnonymizeNotificationStateValidSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4040A1000000000000A102 /* AnonymizeNotificationStateValidSpec.swift */; };
+		6B4040A2000000000000A201 /* NotificationStateWirePayloadSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4040A2000000000000A202 /* NotificationStateWirePayloadSpec.swift */; };
 		6BA73FED29B6377E009F92DF /* AtomicValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BA73FEC29B6377E009F92DF /* AtomicValue.swift */; };
 		6BA73FF029B63A14009F92DF /* AtomicValueSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BA73FEF29B63A14009F92DF /* AtomicValueSpec.swift */; };
 		6CB4BDF86B3D643161CAE167 /* FeedbackBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A7673BD28D16DE0A261E4A3 /* FeedbackBanner.swift */; };
@@ -1079,6 +1080,7 @@
 		6657B16A4A1F7FBC74B61474 /* ExponeaServicingContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExponeaServicingContractTests.swift; sourceTree = "<group>"; };
 		6A7673BD28D16DE0A261E4A3 /* FeedbackBanner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FeedbackBanner.swift; sourceTree = "<group>"; };
 		6B4040A1000000000000A102 /* AnonymizeNotificationStateValidSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnonymizeNotificationStateValidSpec.swift; sourceTree = "<group>"; };
+		6B4040A2000000000000A202 /* NotificationStateWirePayloadSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationStateWirePayloadSpec.swift; sourceTree = "<group>"; };
 		6BA73FEC29B6377E009F92DF /* AtomicValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtomicValue.swift; sourceTree = "<group>"; };
 		6BA73FEF29B63A14009F92DF /* AtomicValueSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtomicValueSpec.swift; sourceTree = "<group>"; };
 		6DE8E2B0F246F29EBA327A91 /* TrackingViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrackingViewModel.swift; sourceTree = "<group>"; };
@@ -2891,6 +2893,7 @@
 				4C169E3022B6524C00C425DA /* TrackUniversalLinkSpec.swift */,
 				050960FF2321566000D59C01 /* TrackingManagerSpec.swift */,
 				6B4040A1000000000000A102 /* AnonymizeNotificationStateValidSpec.swift */,
+				6B4040A2000000000000A202 /* NotificationStateWirePayloadSpec.swift */,
 			);
 			path = Tracking;
 			sourceTree = "<group>";
@@ -4022,6 +4025,7 @@
 				019163A3207E15FB005FD174 /* LoggerSpec.swift in Sources */,
 				050961002321566000D59C01 /* TrackingManagerSpec.swift in Sources */,
 				6B4040A1000000000000A101 /* AnonymizeNotificationStateValidSpec.swift in Sources */,
+				6B4040A2000000000000A201 /* NotificationStateWirePayloadSpec.swift in Sources */,
 				55130C4F28E3C50D00B4FE77 /* GdprTrackingSpec.swift in Sources */,
 				4C169E3122B6524C00C425DA /* TrackUniversalLinkSpec.swift in Sources */,
 				057D476D23C889BE00AEE902 /* PushNotificationsTestData.swift in Sources */,
