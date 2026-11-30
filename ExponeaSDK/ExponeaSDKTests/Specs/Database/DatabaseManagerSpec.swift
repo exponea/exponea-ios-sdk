@@ -39,7 +39,124 @@ class DatabaseManagerSpec: QuickSpec {
                 }
             }
         }
-        
+
+        context("Authorization persistence") {
+            let oldProject = ExponeaProject(
+                baseUrl: "http://old-url.com",
+                projectToken: "old-project",
+                authorization: .token("old-auth")
+            )
+            let newMainProject = ExponeaProject(
+                baseUrl: "http://new-url.com",
+                projectToken: "new-project",
+                authorization: .token("new-auth")
+            )
+            let stream = ExponeaIntegration(baseUrl: "http://stream-url.com", streamId: "stream-id")
+            let eventData: [DataType] = [
+                .properties(["customprop": .string("customval")]),
+                .eventType("myevent")
+            ]
+            let customerData: [DataType] = [
+                .customerIds(["registered": "myemail"]),
+                .properties(["customprop": .string("customval")])
+            ]
+
+            beforeEach {
+                IntegrationManager.shared.isStopped = false
+                db = try! DatabaseManager(persistentStoreDescriptions: [inMemoryDescription])
+            }
+
+            func resolvedAuthorization(_ object: FlushableObject) -> Authorization? {
+                let trackingObject = object.getTrackingObject(
+                    defaultBaseUrl: newMainProject.baseUrl,
+                    defaultIntegrationId: newMainProject.projectToken,
+                    defaultAuthorization: newMainProject.authorization
+                )
+                return (trackingObject.exponeaProject as? ExponeaProject)?.authorization
+            }
+
+            it("should persist project authorization on tracked event") {
+                expect { try db.trackEvent(with: eventData, into: oldProject) }.toNot(raiseException())
+                let objects = (try? db.fetchTrackEvent()) ?? []
+                expect(objects.count).to(equal(1))
+                expect(objects.first?.authorization).to(equal(.token("old-auth")))
+            }
+
+            it("should persist project authorization on customer update") {
+                expect { try db.identifyCustomer(with: customerData, into: oldProject) }.toNot(raiseException())
+                let objects = (try? db.fetchTrackCustomer()) ?? []
+                expect(objects.count).to(equal(1))
+                expect(objects.first?.authorization).to(equal(.token("old-auth")))
+            }
+
+            it("should keep each mapped project's authorization") {
+                let mappedProject = ExponeaProject(
+                    baseUrl: "http://mapped-url.com",
+                    projectToken: "mapped-project",
+                    authorization: .token("mapped-auth")
+                )
+                expect { try db.trackEvent(with: eventData, into: oldProject) }.toNot(raiseException())
+                expect { try db.trackEvent(with: eventData, into: mappedProject) }.toNot(raiseException())
+                let objects = (try? db.fetchTrackEvent()) ?? []
+                let authByProject = Dictionary(
+                    uniqueKeysWithValues: objects.compactMap { object in
+                        object.integrationId.map { ($0, object.authorization) }
+                    }
+                )
+                expect(authByProject["old-project"]).to(equal(.token("old-auth")))
+                expect(authByProject["mapped-project"]).to(equal(.token("mapped-auth")))
+            }
+
+            it("should not substitute the main project's authorization for a project without authorization") {
+                let noAuthProject = ExponeaProject(
+                    baseUrl: "http://no-auth-url.com",
+                    projectToken: "no-auth-project",
+                    authorization: .none
+                )
+                expect { try db.trackEvent(with: eventData, into: noAuthProject) }.toNot(raiseException())
+                expect { try db.identifyCustomer(with: customerData, into: noAuthProject) }.toNot(raiseException())
+                guard let event = (try? db.fetchTrackEvent())?.first,
+                      let customer = (try? db.fetchTrackCustomer())?.first else {
+                    fail("Rows not stored")
+                    return
+                }
+                expect(event.authorization).to(equal(Authorization.none))
+                expect(resolvedAuthorization(event)).to(equal(Authorization.none))
+                expect(resolvedAuthorization(customer)).to(equal(Authorization.none))
+            }
+
+            it("should fall back to the main project's authorization for rows queued by older SDK versions") {
+                expect { try db.trackEvent(with: eventData, into: oldProject) }.toNot(raiseException())
+                expect { try db.identifyCustomer(with: customerData, into: oldProject) }.toNot(raiseException())
+                guard let eventId = (try? db.fetchTrackEvent())?.first?.databaseObjectProxy.objectID,
+                      let customerId = (try? db.fetchTrackCustomer())?.first?.databaseObjectProxy.objectID else {
+                    fail("Rows not stored")
+                    return
+                }
+                // Older SDK versions stored no authorization on project rows.
+                var legacyRows: [FlushableObject] = []
+                let context = db.persistentContainer.newBackgroundContext()
+                context.performAndWait {
+                    guard let event = context.object(with: eventId) as? TrackEvent,
+                          let customer = context.object(with: customerId) as? TrackCustomer else { return }
+                    event.authorizationString = nil
+                    customer.authorizationString = nil
+                    legacyRows = [TrackEventProxy(event), TrackCustomerProxy(customer)]
+                }
+                expect(legacyRows.count).to(equal(2))
+                for row in legacyRows {
+                    expect(resolvedAuthorization(row)).to(equal(newMainProject.authorization))
+                }
+            }
+
+            it("should not persist authorization for stream integration") {
+                expect { try db.trackEvent(with: eventData, into: stream) }.toNot(raiseException())
+                expect { try db.identifyCustomer(with: customerData, into: stream) }.toNot(raiseException())
+                expect((try? db.fetchTrackEvent())?.first?.authorization ?? nil).to(beNil())
+                expect((try? db.fetchTrackCustomer())?.first?.authorization ?? nil).to(beNil())
+            }
+        }
+
         func runAllDatabaseManagerTests(input: TestDatabaseManagerInput) {
             beforeEach {
                 IntegrationManager.shared.isStopped = false

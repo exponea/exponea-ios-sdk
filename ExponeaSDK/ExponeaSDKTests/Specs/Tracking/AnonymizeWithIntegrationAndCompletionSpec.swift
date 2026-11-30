@@ -251,6 +251,71 @@ final class AnonymizeWithIntegrationAndCompletionSpec: QuickSpec {
                         )
                     }
                 }
+
+                it("keeps the old project's token on the invalidation queued before the switch") {
+                    let exponea = ExponeaInternal()
+                    Exponea.shared = exponea
+                    Exponea.shared.configure(
+                        Exponea.ProjectSettings(
+                            projectToken: "old-project-token",
+                            authorization: .token("old-auth")
+                        ),
+                        pushNotificationTracking: .disabled,
+                        flushingSetup: Exponea.FlushingSetup(mode: .manual)
+                    )
+                    Exponea.shared.trackPushToken("mock-push-token")
+                    expect((try? DatabaseManager())?.currentCustomer.pushToken)
+                        .toEventually(equal("mock-push-token"), timeout: .seconds(5))
+
+                    waitUntil(timeout: .seconds(5)) { done in
+                        Exponea.shared.anonymize(
+                            exponeaIntegrationType: ExponeaProject(
+                                projectToken: "new-project-token",
+                                authorization: .token("new-auth")
+                            ),
+                            exponeaProjectMapping: nil,
+                            completion: { done() }
+                        )
+                    }
+
+                    let database = try! DatabaseManager()
+                    let invalidation = try! database.fetchTrackEvent().first { event in
+                        event.eventType == Constants.EventTypes.notificationState
+                            && event.integrationId == "old-project-token"
+                            && event.dataTypes.properties["valid"] as? Bool == false
+                    }
+                    expect(invalidation).toNot(beNil())
+                    guard invalidation != nil else { return }
+                    guard let configuration = Exponea.shared.configuration else {
+                        fail("configuration missing after anonymize")
+                        return
+                    }
+                    expect(configuration.mainProject.integrationId).to(equal("new-project-token"))
+
+                    let flushingManager = try! FlushingManager(
+                        database: database,
+                        repository: ServerRepository(configuration: configuration),
+                        customerIdentifiedHandler: {}
+                    )
+                    var oldProjectHeaders: [String?] = []
+                    NetworkStubbing.stubNetwork(
+                        forIntegrationType: .project(projectToken: "old-project-token"),
+                        withStatusCode: 200,
+                        withRequestHook: { request in
+                            oldProjectHeaders.append(request.value(forHTTPHeaderField: "Authorization"))
+                        }
+                    )
+                    NetworkStubbing.stubNetwork(
+                        forIntegrationType: .project(projectToken: "new-project-token"),
+                        withStatusCode: 200
+                    )
+                    waitUntil(timeout: .seconds(5)) { done in
+                        flushingManager.flushData(completion: { _ in done() })
+                    }
+                    expect(oldProjectHeaders).toNot(beEmpty())
+                    expect(oldProjectHeaders.allSatisfy { $0 == "Token old-auth" }).to(beTrue())
+                    expect(try! database.fetchTrackEvent().contains { $0.integrationId == "old-project-token" }).to(beFalse())
+                }
             }
         }
     }

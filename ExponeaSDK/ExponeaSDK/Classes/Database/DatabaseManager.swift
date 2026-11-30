@@ -329,10 +329,7 @@ extension DatabaseManager: DatabaseManagerType {
             
             trackEvent.baseUrl = project.baseUrl
             trackEvent.integrationType = project.type.rawValue
-            // Project only: persist encoded authorization (including token) so it’s available when flushing.
-            if case .project = project.type, let projectSettings = project as? Exponea.ProjectSettings {
-                trackEvent.authorizationString = projectSettings.authorization.encode()
-            }
+            trackEvent.authorizationString = persistedAuthorization(for: project)
             trackEvent.integrationId = project.integrationId
             
             for type in data {
@@ -368,6 +365,15 @@ extension DatabaseManager: DatabaseManagerType {
         }
     }
 
+    /// Authorization to store with a queued row, so the flush uses the target project's authorization
+    /// instead of the current main project's, which may differ after anonymize or for mapped projects.
+    /// Projects store an empty string for `.none`, which keeps the flush from substituting another
+    /// project's authorization. Streams store nil, as their auth is resolved when the request is built.
+    private func persistedAuthorization(for project: any ExponeaIntegrationType) -> String? {
+        guard let exponeaProject = project as? ExponeaProject else { return nil }
+        return exponeaProject.authorization.encode() ?? ""
+    }
+
     /// Add customer properties into the database.
     ///
     /// - Parameter data: See `DataType` for more information. Types specified below are required at minimum.
@@ -394,10 +400,7 @@ extension DatabaseManager: DatabaseManagerType {
         trackCustomer.baseUrl = project.baseUrl
         trackCustomer.integrationId = project.integrationId
         trackCustomer.integrationType = project.type.rawValue
-        // Project only: persist encoded authorization (including token) so it’s available when flushing.
-        if case .project = project.type, let projectSettings = project as? Exponea.ProjectSettings {
-            trackCustomer.authorizationString = projectSettings.authorization.encode()
-        }
+        trackCustomer.authorizationString = persistedAuthorization(for: project)
 
         if data.customerIds.isEmpty {
             Exponea.logger.log(.error, message: "IdentifyCustomer event with no customer IDs occured, fallback to current")

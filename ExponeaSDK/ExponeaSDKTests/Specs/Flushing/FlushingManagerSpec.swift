@@ -171,6 +171,87 @@ class FlushingManagerSpec: QuickSpec {
                 }
             }
         }
+
+        describe("FlushingManager authorization of queued rows") {
+            // Real host, required by reachability.
+            let baseUrl = "https://google.com/"
+            let mainToken = "main-project-token"
+            let otherToken = "other-project-token"
+            var flushingManager: FlushingManager!
+            var database: MockDatabaseManager!
+
+            beforeEach {
+                IntegrationManager.shared.isStopped = false
+                var configuration = try! Configuration(
+                    projectToken: mainToken,
+                    authorization: .token("main-auth"),
+                    baseUrl: baseUrl
+                )
+                configuration.automaticSessionTracking = false
+                database = try! MockDatabaseManager()
+                flushingManager = try! FlushingManager(
+                    database: database,
+                    repository: ServerRepository(configuration: configuration),
+                    customerIdentifiedHandler: {}
+                )
+            }
+
+            afterEach {
+                NetworkStubbing.unstubNetwork()
+            }
+
+            func flushAndCaptureAuthorizationHeader() -> String?? {
+                var header: String??
+                NetworkStubbing.stubNetwork(
+                    forIntegrationType: .project(projectToken: otherToken),
+                    withStatusCode: 200,
+                    withRequestHook: { request in
+                        header = .some(request.value(forHTTPHeaderField: "Authorization"))
+                    }
+                )
+                waitUntil(timeout: .seconds(5)) { done in
+                    flushingManager.flushData(completion: { _ in done() })
+                }
+                return header
+            }
+
+            it("should send a row queued for another project with that project's token") {
+                let otherProject = ExponeaProject(baseUrl: baseUrl, projectToken: otherToken, authorization: .token("other-auth"))
+                try! database.trackEvent(with: [.properties(MockData().properties)], into: otherProject)
+                expect(flushAndCaptureAuthorizationHeader()).to(equal(.some("Token other-auth")))
+                expect { try database.fetchTrackEvent().count }.to(equal(0))
+            }
+
+            it("should send a customer update queued for another project with that project's token") {
+                let otherProject = ExponeaProject(baseUrl: baseUrl, projectToken: otherToken, authorization: .token("other-auth"))
+                try! database.identifyCustomer(with: [.properties(["id": .int(1)])], into: otherProject)
+                expect(flushAndCaptureAuthorizationHeader()).to(equal(.some("Token other-auth")))
+                expect { try database.fetchTrackCustomer().count }.to(equal(0))
+            }
+
+            it("should send the main project's token for a row queued by an older SDK version") {
+                let otherProject = ExponeaProject(baseUrl: baseUrl, projectToken: otherToken, authorization: .token("other-auth"))
+                try! database.trackEvent(with: [.properties(MockData().properties)], into: otherProject)
+                // Older SDK versions stored no authorization on project rows.
+                let eventId = try! database.fetchTrackEvent().first!.databaseObjectProxy.objectID
+                let context = database.persistentContainer.newBackgroundContext()
+                context.performAndWait {
+                    (context.object(with: eventId) as? TrackEvent)?.authorizationString = nil
+                    try! context.save()
+                }
+                expect(try! database.fetchTrackEvent().first?.authorization ?? nil).to(beNil())
+                expect(flushAndCaptureAuthorizationHeader()).to(equal(.some("Token main-auth")))
+            }
+
+            it("should not send the main project's token to a project configured without authorization") {
+                let otherProject = ExponeaProject(baseUrl: baseUrl, projectToken: otherToken, authorization: .none)
+                try! database.trackEvent(with: [.properties(MockData().properties)], into: otherProject)
+                let header = flushAndCaptureAuthorizationHeader()
+                // Request was sent, without any Authorization header.
+                expect(header).toNot(beNil())
+                expect(header ?? nil).to(beNil())
+            }
+        }
         
         func runFlushingTests(for testConfiguration: Configuration) {
             var flushingManager: FlushingManager!

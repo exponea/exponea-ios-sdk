@@ -92,7 +92,10 @@ final class TrackEventProxy: FlushableObject {
     let baseUrl: String?
     let integrationId: String?
     let integrationType: String?
-    let authorization: Authorization
+    /// Nil when the row stored no authorization (streams, rows queued by older SDK versions); the flush
+    /// then uses the current main project's. `.some(.none)` means the target project has no authorization
+    /// and the row is sent without an `Authorization` header. Compare with `== Optional(.none)`, not `== .none`.
+    let authorization: Authorization?
 
     let customerIds: [String: String]
 
@@ -105,7 +108,7 @@ final class TrackEventProxy: FlushableObject {
         self.baseUrl = event.baseUrl
         self.integrationId = event.integrationId
         self.integrationType = event.integrationType
-        self.authorization = Authorization(from: event.authorizationString)
+        self.authorization = event.authorizationString.map { Authorization(from: $0) }
 
         self.customerIds = event.customer?.ids ?? [:]
 
@@ -119,10 +122,7 @@ final class TrackEventProxy: FlushableObject {
         defaultIntegrationId: String,
         defaultAuthorization: Authorization
     ) -> TrackingObject {
-        var auth = authorization
-        if case Authorization.none = auth {
-            auth = defaultAuthorization
-        }
+        let auth = authorization ?? defaultAuthorization
         let exponeaProject = getExponeaIntegrationType(
             integrationType: integrationType,
             baseUrl: baseUrl ?? defaultBaseUrl,

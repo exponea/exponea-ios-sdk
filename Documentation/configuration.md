@@ -458,7 +458,7 @@ Exponea.shared.configure(plistName: "ExampleConfig.plist")
 				<key>projectToken</key>
 				<string>testToken3</string>
 				<key>authorization</key>
-				<string></string>
+				<string>Token authToken3</string>
 			</dict>
 		</array>
 		<key>PAYMENT</key>
