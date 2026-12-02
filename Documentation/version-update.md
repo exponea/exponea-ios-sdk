@@ -11,9 +11,9 @@ content:
 
 This guide will help you upgrade your Exponea SDK to the latest major version.
 
-> 🚧 No new SDK versions on CocoaPods after December 2, 2026
+> 🚧 5.1.0 is the last SDK version on CocoaPods
 >
-> The last SDK version we release before December 2, 2026 is the last version available on CocoaPods. To update to any version released after that date, first migrate from CocoaPods to Swift Package Manager.
+> CocoaPods trunk became read-only on December 2, 2026, so 5.1.0 is the last SDK version available on CocoaPods. To update to any later version, first migrate from CocoaPods to Swift Package Manager.
 
 For the steps, see [Migrate from CocoaPods to Swift Package Manager](https://documentation.bloomreach.com/engagement/docs/ios-sdk-setup#migrate-from-cocoapods-to-swift-package-manager).
 

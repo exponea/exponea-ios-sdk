@@ -13,13 +13,13 @@ content:
 
 [Swift Package Manager](https://www.swift.org/package-manager/) is the recommended way to install the Exponea iOS SDK.
 
-> 🚧 No new SDK versions on CocoaPods after December 2, 2026
+> 🚧 5.1.0 is the last SDK version on CocoaPods
 >
-> CocoaPods trunk becomes read-only on December 2, 2026. The last SDK version we release before that date is the last version available on CocoaPods. Later versions, including bug fixes and security fixes, are available only through Swift Package Manager.
+> CocoaPods trunk became read-only on December 2, 2026, so 5.1.0 is the last SDK version available on CocoaPods. Later versions, including bug fixes and security fixes, are available only through Swift Package Manager.
 >
 > Versions already published to CocoaPods stay installable, so existing CocoaPods builds keep working.
 
-To find the last version on CocoaPods, see the [ExponeaSDK page on CocoaPods](https://cocoapods.org/pods/ExponeaSDK). To keep receiving SDK updates, [migrate from CocoaPods to Swift Package Manager](#migrate-from-cocoapods-to-swift-package-manager).
+To keep receiving SDK updates, [migrate from CocoaPods to Swift Package Manager](#migrate-from-cocoapods-to-swift-package-manager).
 
 The instructions below use the menus of recent Xcode versions. The screenshots may show an older Xcode version.
 
@@ -44,7 +44,7 @@ If your app installs the SDK with CocoaPods, follow these steps to migrate to Sw
 >
 > Don't install the SDK with both CocoaPods and Swift Package Manager. Two copies cause build errors or duplicate classes at runtime. Remove the SDK pods from all targets before you add the Swift package.
 
-1. Find your current SDK version in `Podfile.lock`, under `ExponeaSDK`. Select this version or a newer one in step 5. If you move to a newer major version, also follow the [SDK version update guide](https://documentation.bloomreach.com/engagement/docs/ios-sdk-version-update).
+1. Find your current SDK version in `Podfile.lock`, under `ExponeaSDK`. When you add the package in step 5, select this version or a newer one in the **Dependency Rule** section. If you move to a newer major version, also follow the [SDK version update guide](https://documentation.bloomreach.com/engagement/docs/ios-sdk-version-update).
 2. In your `Podfile`, remove the `pod "ExponeaSDK"` and `pod "ExponeaSDK-Notifications"` lines from every target, including the notification service and content extension targets. Remove any target block that is now empty.
 3. Update your project:
    - **If your `Podfile` contains other pods,** run `pod install` and keep using the `.xcworkspace` file.
@@ -56,11 +56,11 @@ If your app installs the SDK with CocoaPods, follow these steps to migrate to Sw
 8. Optional: if you set **User Script Sandboxing** to **No** only for CocoaPods, set it back to **Yes**.
 9. Select **Product** > **Clean Build Folder**, then build and run the app. Check that push notifications work, including rich push notifications on a physical device.
 
-### Install with CocoaPods (no new versions after December 2, 2026)
+### Install with CocoaPods (last version: 5.1.0)
 
 > 🚧
 >
-> Use CocoaPods only if you can't migrate to Swift Package Manager yet. CocoaPods installs stay on the last version published to CocoaPods and don't receive any later fixes.
+> Use CocoaPods only if you can't migrate to Swift Package Manager yet. CocoaPods installs stay on 5.1.0, the last version published to CocoaPods, and don't receive any later fixes.
 
 1. Install [CocoaPods](https://cocoapods.org/) if you haven't done so yet.
 2. Create a file named `Podfile` in your Xcode project folder.
@@ -70,7 +70,7 @@ If your app installs the SDK with CocoaPods, follow these steps to migrate to Sw
    use_frameworks!
 
    target 'YourAppTarget' do
-     pod "ExponeaSDK"
+     pod "ExponeaSDK", "5.1.0"
    end
 
    post_install do |installer|
@@ -91,7 +91,7 @@ If your app installs the SDK with CocoaPods, follow these steps to migrate to Sw
 5. Open the file `HelloWorld.xcworkspace`, located in your project folder, in Xcode.
 6. Build your app. If the build fails with a `Sandbox: ... deny` error in a `[CP]` build phase, select your project in Xcode, open the **Build Settings** tab, and under **Build Options** change **User Script Sandboxing** from **Yes** to **No**.
 
-`pod "ExponeaSDK"` installs the newest version available on CocoaPods. For more information, refer to [Specifying pod versions](https://guides.cocoapods.org/using/the-podfile.html#specifying-pod-versions) in the CocoaPods documentation.
+`pod "ExponeaSDK", "5.1.0"` installs 5.1.0, the last version available on CocoaPods. For more information, refer to [Specifying pod versions](https://guides.cocoapods.org/using/the-podfile.html#specifying-pod-versions) in the CocoaPods documentation.
 
 On CocoaPods, the SDK's SwiftSoup dependency is limited to version 2.11.3, the last version published there. Swift Package Manager installs the newest compatible SwiftSoup version.
 

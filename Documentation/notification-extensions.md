@@ -37,9 +37,9 @@ Both extension types require a dependency on `ExponeaSDK-Notifications` so they 
 
 Use the same dependency manager for the extensions as for your main app. Swift Package Manager is the recommended method.
 
-> 🚧 No new SDK versions on CocoaPods after December 2, 2026
+> 🚧 5.1.0 is the last SDK version on CocoaPods
 >
-> The last SDK version we release before December 2, 2026 is the last version available on CocoaPods. Later versions, including bug fixes and security fixes, are available only through Swift Package Manager.
+> CocoaPods trunk became read-only on December 2, 2026, so 5.1.0 is the last SDK version available on CocoaPods. Later versions, including bug fixes and security fixes, are available only through Swift Package Manager.
 >
 > To move your app and its extensions, follow [Migrate from CocoaPods to Swift Package Manager](https://documentation.bloomreach.com/engagement/docs/ios-sdk-setup#migrate-from-cocoapods-to-swift-package-manager).
 
@@ -50,12 +50,12 @@ Use the same dependency manager for the extensions as for your main app. Swift P
 1. In your Xcode project, navigate to your app extension target's settings.
 2. On the **General** tab, in the **Frameworks, Libraries, and Embedded Content** section, click on **+** and add `ExponeaSDK-Notifications`.
 
-### CocoaPods (no new versions after December 2, 2026)
+### CocoaPods (last version: 5.1.0)
 
 1. Add the following to the `Podfile` in the root folder of your Xcode project:
    ```
    target 'YourAppExtensionTarget' do
-     pod 'ExponeaSDK-Notifications'
+     pod 'ExponeaSDK-Notifications', '5.1.0'
    end
    ```
    (Replace `YourAppExtensionTarget` with your app extension target's name)
