@@ -40,6 +40,125 @@ class DatabaseManagerSpec: QuickSpec {
             }
         }
 
+        // Specs reset the shared on-disk store with the test helper `clear()` while SDK instances from earlier
+        // tests still have it open. Those instances must keep working, and must not read deleted events or
+        // customers, because reading a deleted customer traps in `Customer.ids`.
+        describe("the test helper clear()") {
+            let project = ExponeaProject(
+                baseUrl: "http://mock-url.com",
+                projectToken: "mytoken",
+                authorization: Authorization.none
+            )
+            var storeDirectory: URL!
+            var storeDescription: NSPersistentStoreDescription!
+            var leftover: DatabaseManager!
+            var cleaner: DatabaseManager!
+
+            // Every manager here opens the same SQLite file, like SDK instances sharing the default store,
+            // but the file is private to the test, so SDK instances left by other specs cannot touch it.
+            func makeManager() -> DatabaseManager {
+                try! DatabaseManager(persistentStoreDescriptions: [storeDescription])
+            }
+
+            // Stored rows of every entity in the model, read through a fresh context so nothing is cached.
+            func storedRowCounts(in manager: DatabaseManager) -> [String: Int] {
+                let context = manager.persistentContainer.newBackgroundContext()
+                var counts: [String: Int] = [:]
+                context.performAndWait {
+                    for entity in manager.persistentContainer.managedObjectModel.entities where !entity.isAbstract {
+                        guard let name = entity.name else { continue }
+                        counts[name] = try! context.count(for: NSFetchRequest<NSManagedObject>(entityName: name))
+                    }
+                }
+                return counts
+            }
+
+            func trackEventWithProperties(_ manager: DatabaseManager, type: String) {
+                try! manager.trackEvent(
+                    with: [.eventType(type), .properties(["key": .string("value")])],
+                    into: project
+                )
+            }
+
+            beforeEach {
+                IntegrationManager.shared.isStopped = false
+                storeDirectory = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("DatabaseManagerSpec-\(UUID().uuidString)", isDirectory: true)
+                try! FileManager.default.createDirectory(at: storeDirectory, withIntermediateDirectories: true)
+                storeDescription = NSPersistentStoreDescription(
+                    url: storeDirectory.appendingPathComponent("DatabaseModel.sqlite")
+                )
+                cleaner = makeManager()
+                leftover = makeManager()
+            }
+
+            afterEach {
+                leftover = nil
+                cleaner = nil
+                try? FileManager.default.removeItem(at: storeDirectory)
+            }
+
+            it("empties the store") {
+                trackEventWithProperties(leftover, type: "before_clear")
+                try! leftover.identifyCustomer(
+                    with: [.customerIds(["registered": "test@example.com"]), .properties(["key": .string("value")])],
+                    into: project
+                )
+                let before = storedRowCounts(in: cleaner)
+                // Every entity in the model has rows, so the check below covers all of them.
+                expect(before.filter { $0.value == 0 }).to(
+                    beEmpty(),
+                    description: "Create rows for every entity in the model so clear() is checked against all of them"
+                )
+
+                try! cleaner.clear()
+
+                expect(storedRowCounts(in: cleaner).filter { $0.value > 0 }).to(beEmpty())
+            }
+
+            it("wins over a change another manager saves during clear()") {
+                trackEventWithProperties(leftover, type: "changed_during_clear")
+                let event = try! leftover.fetchTrackEvent().first!
+
+                // The leftover updates the event after clear() marked it for deletion and before it saves.
+                expect {
+                    try cleaner.clear(beforeSave: { try! leftover.addRetry(event.databaseObjectProxy) })
+                }.toNot(throwError())
+
+                expect(storedRowCounts(in: cleaner).filter { $0.value > 0 }).to(beEmpty())
+            }
+
+            it("deletes a row another manager inserts during clear()") {
+                trackEventWithProperties(leftover, type: "before_clear")
+
+                // The leftover tracks an event for the customer that clear() already marked for deletion.
+                expect {
+                    try cleaner.clear(beforeSave: { trackEventWithProperties(leftover, type: "inserted_during_clear") })
+                }.toNot(throwError())
+
+                expect(storedRowCounts(in: cleaner).filter { $0.value > 0 }).to(beEmpty())
+            }
+
+            it("keeps another open DatabaseManager working") {
+                try! leftover.trackEvent(with: [.eventType("before_clear")], into: project)
+                try! cleaner.clear()
+
+                // The next test's SDK starts on the cleared store and tracks for its own new customer.
+                let next = makeManager()
+                try! next.trackEvent(with: [.eventType("after_clear")], into: project)
+                let nextCookie = next.currentCustomer.uuid.uuidString
+
+                // The leftover reads that event, which resolves its customer through its own stale context.
+                let events = try! leftover.fetchTrackEvent()
+                expect(events.map(\.eventType)).to(equal(["after_clear"]))
+                expect(events.first?.customerIds["cookie"]).to(equal(nextCookie))
+
+                // The leftover can still track, and both events are readable.
+                try! leftover.trackEvent(with: [.eventType("from_leftover")], into: project)
+                expect(try! next.fetchTrackEvent().count).to(equal(2))
+            }
+        }
+
         context("Authorization persistence") {
             let oldProject = ExponeaProject(
                 baseUrl: "http://old-url.com",
