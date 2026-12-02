@@ -7,6 +7,7 @@ struct TrackingView: View {
 
     @State private var showIdentifyDialog = false
     @State private var showCustomEventDialog = false
+    @State private var showRichPushLab = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -101,6 +102,11 @@ struct TrackingView: View {
                             )
                             .accessibilityIdentifier(A11yID.tracking.clickedPush)
                         }
+
+                        outlinedRow(
+                            title: "Rich Push Image Test",
+                            action: { showRichPushLab = true }
+                        )
                     }
                 }
                 }
@@ -137,6 +143,9 @@ struct TrackingView: View {
                 viewModel.trackCustomEvent(name: name, properties: props)
             }
         }
+        .sheet(isPresented: $showRichPushLab) {
+            RichPushImageLabRepresentable()
+        }
         .overlay(alignment: .bottom) {
             if let msg = viewModel.feedback {
                 FeedbackBanner(message: msg) { viewModel.feedback = nil }
@@ -151,4 +160,12 @@ struct TrackingView: View {
     private func outlinedRow(title: String, action: @escaping () -> Void) -> some View {
         ExampleOutlinedButton(title: title, action: action)
     }
+}
+
+private struct RichPushImageLabRepresentable: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        UINavigationController(rootViewController: RichPushImageLabViewController())
+    }
+
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
 }

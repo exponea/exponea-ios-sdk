@@ -43,7 +43,7 @@ In Xcode, navigate to **Xcode** > **Settings** > **Locations** and make sure `Co
 
 > 📘
 >
-> To enable push notifications in the example app, you must also [Configure Apple Push Notification Service for iOS SDK](https://documentation.bloomreach.com/engagement/docs/ios-sdk-configure-apns) in the {user.mkg} web app. The example app includes notification service and content extensions for rich push notifications. Rich push notifications require a physical device.
+> To enable push notifications in the example app, you must also [Configure Apple Push Notification Service for iOS SDK](https://documentation.bloomreach.com/engagement/docs/ios-sdk-configure-apns) in the {user.mkg} web app. The example app includes notification service and content extensions for rich push notifications. Rich push notifications from the {user.mkg} web app require a physical device. To check rich push image layout on the simulator, use **Rich Push Image Test** on the **Tracking** screen, which sends local notifications.
 >
 > In debug builds on a physical device, the example app enables the SDK's push setup self-check. A few seconds after you initialize the SDK, an alert shows which push setup steps succeeded. While the self-check runs, the SDK tracks the push token even before you grant notification permission, and the `notification_state` event reports `valid=false` until you do.
 
@@ -87,7 +87,7 @@ After initialization, the main screen provides bottom navigation to test differe
   - [`FetchingView.swift`](https://github.com/exponea/exponea-ios-sdk/blob/main/ExponeaSDK/Example/Features/Fetching/FetchingView.swift)
   - [`AppInboxButtonRepresentable.swift`](https://github.com/exponea/exponea-ios-sdk/blob/main/ExponeaSDK/Example/Features/Fetching/AppInboxButtonRepresentable.swift)
 
-- The **Tracking** screen shows the customer's cookie ID and enables you to identify the customer, set the SDK auth token (**Stream** integration), track custom events, payments, and page views, request push permission, and track push tokens and push delivered and clicked events. The **Track Custom Event** dialog includes presets that trigger the test in-app messages, for example `Modal`, `Fullscreen`, `Slide-in`, and `Alert Rich`.
+- The **Tracking** screen shows the customer's cookie ID and enables you to identify the customer, set the SDK auth token (**Stream** integration), track custom events, payments, and page views, request push permission, track push tokens and push delivered and clicked events, and open the rich push image test, which sends local notifications with test images. The **Track Custom Event** dialog includes presets that trigger the test in-app messages, for example `Modal`, `Fullscreen`, `Slide-in`, and `Alert Rich`.
   - [`TrackingView.swift`](https://github.com/exponea/exponea-ios-sdk/blob/main/ExponeaSDK/Example/Features/Tracking/TrackingView.swift)
   - [`IdentifyDialog.swift`](https://github.com/exponea/exponea-ios-sdk/blob/main/ExponeaSDK/Example/Shared/Components/Dialogs/IdentifyDialog.swift)
   - [`TrackCustomEventDialog.swift`](https://github.com/exponea/exponea-ios-sdk/blob/main/ExponeaSDK/Example/Shared/Components/Dialogs/TrackCustomEventDialog.swift)

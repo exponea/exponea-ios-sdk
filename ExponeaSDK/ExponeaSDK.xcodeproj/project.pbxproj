@@ -154,6 +154,7 @@
 		05BA5804250649F000E10994 /* PushOpenedData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BA5803250649F000E10994 /* PushOpenedData.swift */; };
 		05BA580625064E4600E10994 /* PushOpenedDataSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BA580525064E4600E10994 /* PushOpenedDataSpec.swift */; };
 		05BB22B2236B1E0C0098C406 /* ExponeaNotificationServiceSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BB22B1236B1E0C0098C406 /* ExponeaNotificationServiceSpec.swift */; };
+		E3470A012F00000100000002 /* ExponeaNotificationContentServiceSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3470A012F00000100000001 /* ExponeaNotificationContentServiceSpec.swift */; };
 		05BB22B3236B1F740098C406 /* ExponeaSDKNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0ED33B421A6FB0F003649C3 /* ExponeaSDKNotifications.framework */; };
 		05BB22B5236B2F780098C406 /* PushNotificationManagerProjectSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BB22B4236B2F780098C406 /* PushNotificationManagerProjectSpec.swift */; };
 		05BB22B7236B300F0098C406 /* MockTrackingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BB22B6236B300F0098C406 /* MockTrackingManager.swift */; };
@@ -420,6 +421,7 @@
 		88D5001D7B76912E713BBF56 /* ExampleNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C0ED33A321A6FA31003649C3 /* ExampleNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		8937852586FF9D89B1778844 /* RuntimeControllerLabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2BD858F51B43825A82DBD78 /* RuntimeControllerLabView.swift */; };
 		8BAA402E2D2B658355032779 /* TrackingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8043ED6EC1E435D8494BC13 /* TrackingView.swift */; };
+		E3470A012F00000100000004 /* RichPushImageLabViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3470A012F00000100000003 /* RichPushImageLabViewController.swift */; };
 		965E49302D30443022808224 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A991452976D86795E84A493A /* RootView.swift */; };
 		97F37408BA3791C84E054A09 /* ConfigurationViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F3C70C6D9AC72FD009DABE5 /* ConfigurationViewModel.swift */; };
 		997EDED2AC6F247D4310F690 /* TrackCustomEventDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CAD4FB1113565539126D7E0 /* TrackCustomEventDialog.swift */; };
@@ -834,6 +836,7 @@
 		05BA580525064E4600E10994 /* PushOpenedDataSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushOpenedDataSpec.swift; sourceTree = "<group>"; };
 		05BA58072506542400E10994 /* DataType+Codable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataType+Codable.swift"; sourceTree = "<group>"; };
 		05BB22B1236B1E0C0098C406 /* ExponeaNotificationServiceSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExponeaNotificationServiceSpec.swift; sourceTree = "<group>"; };
+		E3470A012F00000100000001 /* ExponeaNotificationContentServiceSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExponeaNotificationContentServiceSpec.swift; sourceTree = "<group>"; };
 		05BB22B4236B2F780098C406 /* PushNotificationManagerProjectSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushNotificationManagerProjectSpec.swift; sourceTree = "<group>"; };
 		05BB22B6236B300F0098C406 /* MockTrackingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockTrackingManager.swift; sourceTree = "<group>"; };
 		05BF1C7523A10F1800FDC101 /* RecommendationRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecommendationRequest.swift; sourceTree = "<group>"; };
@@ -1212,6 +1215,7 @@
 		D10FEAA9C51188C5DB0416B3 /* Pods-Example.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Example.release.xcconfig"; path = "Target Support Files/Pods-Example/Pods-Example.release.xcconfig"; sourceTree = "<group>"; };
 		D2E3F4A5B60718293A4B5C6D /* LoadingView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LoadingView.swift; sourceTree = "<group>"; };
 		D8043ED6EC1E435D8494BC13 /* TrackingView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrackingView.swift; sourceTree = "<group>"; };
+		E3470A012F00000100000003 /* RichPushImageLabViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichPushImageLabViewController.swift; sourceTree = "<group>"; };
 		DF6A8E2AC0B18B8AF68B0E51 /* AppTab.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppTab.swift; sourceTree = "<group>"; };
 		E2741CBA9002ICB00000002 /* InAppContentBlockAvailability.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InAppContentBlockAvailability.swift; sourceTree = "<group>"; };
 		E2741CBA9003ICB00000003 /* InAppContentBlockAvailabilityDecision.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InAppContentBlockAvailabilityDecision.swift; sourceTree = "<group>"; };
@@ -1706,6 +1710,7 @@
 				60D5E6B42FBB182E00C2CB5D /* DeliveredNotificationStateResolverSpec.swift */,
 				05B97D202417B2C300FE9309 /* DeliveredNotificationTrackerSpec.swift */,
 				05BB22B1236B1E0C0098C406 /* ExponeaNotificationServiceSpec.swift */,
+				E3470A012F00000100000001 /* ExponeaNotificationContentServiceSpec.swift */,
 			);
 			path = Notifications;
 			sourceTree = "<group>";
@@ -1921,6 +1926,7 @@
 			isa = PBXGroup;
 			children = (
 				D8043ED6EC1E435D8494BC13 /* TrackingView.swift */,
+				E3470A012F00000100000003 /* RichPushImageLabViewController.swift */,
 				6DE8E2B0F246F29EBA327A91 /* TrackingViewModel.swift */,
 			);
 			path = Tracking;
@@ -3677,6 +3683,7 @@
 				507E2F80803F74C670E31CCA /* FetchingView.swift in Sources */,
 				68979D4EA1DF675FCEDE4BF4 /* FlushingView.swift in Sources */,
 				8BAA402E2D2B658355032779 /* TrackingView.swift in Sources */,
+				E3470A012F00000100000004 /* RichPushImageLabViewController.swift in Sources */,
 				DDCB60C5E8F601C6B2D4561E /* DemoJwtGenerator.swift in Sources */,
 				3FA82109D7CB3204C8AD6368 /* A11yID.swift in Sources */,
 				F766449D00F7074742F56AE5 /* InAppLogStore.swift in Sources */,
@@ -4063,6 +4070,7 @@
 				60D28F312F71901300F95CD0 /* StopIntegrationSpec.swift in Sources */,
 				0566424E2373198B00CCDB98 /* SwizzleTestClass.swift in Sources */,
 				05BB22B2236B1E0C0098C406 /* ExponeaNotificationServiceSpec.swift in Sources */,
+				E3470A012F00000100000002 /* ExponeaNotificationContentServiceSpec.swift in Sources */,
 				057F44852399301A0070DF30 /* UIColor+FromHexStringSpec.swift in Sources */,
 				0567723F237464990082167C /* PushNotificationDelegateObserverSpec.swift in Sources */,
 				55130C5128E425D600B4FE77 /* TrackConsentManagerSpec.swift in Sources */,
