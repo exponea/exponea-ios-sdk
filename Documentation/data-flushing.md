@@ -19,7 +19,7 @@ By default, the SDK automatically flushes the data as soon as it is tracked or w
  
  You can also turn off automatic flushing completely. In this case, you must [manually flush](#manual-flushing) every time there is data to flush.
 
-The SDK will only flush data when the device has a stable network connection. If a connection error occurs while flushing, it will keep the data cached until the connection is stable and the data is flushed successfully.
+The SDK flushes data only when the device has a stable network connection. If a connection error occurs during a flush, the SDK keeps the data cached until the connection is stable and the flush succeeds. The exception is [`stopIntegration()`](https://documentation.bloomreach.com/engagement/docs/ios-sdk-tracking#stop-sdk-integration), which removes all local data even if the flush fails.
 
 ## Flushing modes
 
@@ -90,9 +90,12 @@ Flutter, React Native, and similar wrapper SDKs that resolve a `Promise` or `Fut
 
 When the SDK is configured with Stream/{user.dh} integration, the flushing behavior has the following differences:
 
-* All flush requests use JWT authentication (Bearer token provided via `setSdkAuthToken`). The SDK attaches the current JWT to each outgoing request.
-* If a flush request receives a **401 Unauthorized** response, the SDK invokes the [JWT error handler](https://documentation.bloomreach.com/engagement/docs/ios-sdk-authorization#jwt-error-handling) and retries the request once after a ~1-second delay. If the retry also fails, the event remains in the local cache for the next flush cycle.
-* Both `anonymize()` and `stopIntegration()` flush all pending events before clearing the JWT and customer identity. This ensures tracked data is uploaded while the current token is still available.
-* Use `anonymize(completion:)` or `stopIntegration(completion:)` to be notified on the main thread when the flush and teardown are complete.
+* All flush requests use JWT authentication, with a Bearer token that you provide through `setSdkAuthToken`. The SDK attaches the current JWT to each outgoing request.
+* If a flush request receives a **401 Unauthorized** response, the SDK invokes the [JWT error handler](https://documentation.bloomreach.com/engagement/docs/ios-sdk-authorization#jwt-error-handling) and retries the request once after about one second. If the retry also fails, the event remains in the local cache for the next flush cycle.
+* Before `stopIntegration()` clears the JWT and customer identity, it tries to send all pending events with the current JWT. If sending fails, the SDK still clears all local data and loses the events that weren't sent. For details, see [Stop SDK integration](https://documentation.bloomreach.com/engagement/docs/ios-sdk-tracking#stop-sdk-integration).
+* Before `anonymize()` clears the JWT and customer identity, it tries to send pending events with the current JWT. It does this only if a JWT or a JWT error handler is set. For details, see [Anonymize](https://documentation.bloomreach.com/engagement/docs/ios-sdk-tracking#anonymize).
+* Use `anonymize(completion:)` or `stopIntegration(completion:)` to get a notification on the main thread when the call completes. The completion block doesn't confirm that pending events were sent.
 
-> If no JWT is set when a flush is attempted in Stream mode, the SDK will invoke the error handler with `.notProvided` and defer the flush until a token is available.
+> 📘 Note
+> 
+> If no JWT is set when the SDK attempts a flush in Stream mode, it invokes the error handler with `.notProvided` and defers the flush until a token is available.

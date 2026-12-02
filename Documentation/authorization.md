@@ -295,10 +295,10 @@ Tokens are issued by the integrator's backend. The SDK does not generate or vali
 ### Token storage and clearing
 
 * The SDK stores the Stream JWT in the Keychain for persistence across app launches.
-* When `anonymize()` is called in Stream mode, pending events are flushed with the current JWT before the token and identity are cleared.
-* The token is cleared when `stopIntegration()` is called (events are also flushed first).
+* When `anonymize()` is called in Stream mode with a JWT or a JWT error handler set, the SDK tries to send pending events with the current JWT before it clears the token and identity.
+* The token is cleared when `stopIntegration()` is called. The SDK first tries to send pending events. If sending fails, it still clears all local data, and the events that weren't sent are lost.
 * `clearLocalCustomerData(appGroup:)` also clears the JWT from the Keychain.
-* You can pass a completion callback to `anonymize(completion:)` or `stopIntegration(completion:)` to be notified when the flush and teardown are complete.
+* You can pass a completion callback to `anonymize(completion:)` or `stopIntegration(completion:)` to be notified when the process is complete. The callback doesn't confirm that pending events were sent.
 
 ### End-to-end integration pattern
 
