@@ -31,11 +31,11 @@ Navigate to **File** > **New** > **Target** in Xcode and select the extension ty
 >  Ensure the **iOS Deployment Target** of your extension matches your main app (minimum **iOS 15.0**).
 
 
-## Step 2: Configure ExponeaSDK-Notifications dependency
+## Step 2: Configure dependencies
 
-Both extension types require a dependency on `ExponeaSDK-Notifications` so they can import `ExponeaNotificationService`.
+Both extension types require a dependency on `ExponeaSDK-Notifications` so they can import `ExponeaNotificationService`, plus Apple's own notification frameworks.
 
-Use the same dependency manager for the extensions as for your main app. Swift Package Manager is the recommended method.
+Use the same dependency manager for the extensions as for your main app. Swift Package Manager is the recommended method. After adding the dependency, complete the [Apple notification frameworks](#apple-notification-frameworks) section.
 
 > 🚧 5.1.0 is the last SDK version on CocoaPods
 >
@@ -66,6 +66,31 @@ Use the same dependency manager for the extensions as for your main app. Swift P
 3. Reopen the file `HelloWorld.xcworkspace`, located in your project folder, in Xcode.
 
 Use the same version of `ExponeaSDK-Notifications` as `ExponeaSDK` in your main app.
+
+### Apple notification frameworks
+
+Both extension types use Apple's notification frameworks, but they aren't linked the same way:
+
+| Framework | Used by | Linked automatically? |
+| --- | --- | --- |
+| `UserNotifications.framework` | Both extension types | Yes. Both extensions use its types concretely, so the compiler links it for you. |
+| `UserNotificationsUI.framework` | Content extension only | **No.** Add it explicitly. |
+
+If you created the target with Xcode's **File** > **New** > **Target** template, Xcode already added both frameworks, so you can skip this section. To verify, open the extension target's **Build Phases > Link Binary With Libraries**.
+
+If you created the content extension target any other way, add `UserNotificationsUI.framework` yourself. Examples include project generators such as XcodeGen or Tuist, and editing the project file by hand.
+
+> ❗️
+>
+> A content extension uses `UserNotificationsUI` only by conforming to the `UNNotificationContentExtension` protocol. That conformance isn't enough for the linker to include the framework, even though the source file imports it. The build still succeeds, so nothing warns you.
+>
+> To check a built extension:
+> ```bash
+> otool -L "path/to/YourContentExtension.appex/YourContentExtension" | grep UserNotificationsUI
+> ```
+> If that prints nothing, the framework isn't linked. The SDK's [ExampleNotificationContent](https://github.com/exponea/exponea-ios-sdk/tree/main/ExponeaSDK/ExampleNotificationContent) target links it, so compare your target with it if you're unsure.
+>
+> Without this framework, an expanded notification has an empty content area, no image, and no action buttons. These symptoms look identical to a payload or category problem, so link the framework before you investigate those.
 
 ## Step 3: Implement the extension
 
@@ -152,4 +177,112 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
 
 > 📘
 >
-> Refer to [ExampleNotificationContent](https://github.com/exponea/exponea-ios-sdk/tree/main/ExponeaSDK/ExampleNotificationContent) in the [Example app for iOS SDK](https://documentation.bloomreach.com/engagement/docs/ios-sdk-example-app) for a reference implementation.
+> For a reference implementation, see [ExampleNotificationContent](https://github.com/exponea/exponea-ios-sdk/tree/main/ExponeaSDK/ExampleNotificationContent) in the [Example app for iOS SDK](https://documentation.bloomreach.com/engagement/docs/ios-sdk-example-app).
+
+## Step 4: Verify the extensions are embedded in your app
+
+An extension runs only if it's bundled inside the host app. Xcode embeds it when you add the target through its template. Confirm that it's embedded, especially if the project file is generated or was edited manually.
+
+In Xcode, select your **app** target, open **Build Phases**, and check that **Embed Foundation Extensions** (**Embed App Extensions** in older Xcode versions) lists both `.appex` bundles.
+
+To confirm against the installed build, run the app on a simulator, then run:
+
+```bash
+APP=$(xcrun simctl get_app_container booted YOUR.APP.BUNDLE.ID app) \
+  && ls "$APP/PlugIns"
+```
+
+Keep the `&&`. Without it, a wrong bundle ID or an app that isn't installed leaves the path empty, and the command becomes `ls /PlugIns`. The resulting `No such file or directory` error then looks like the extensions are missing, when the lookup failed.
+
+Both extensions should be listed, for example:
+
+```
+YourAppNotificationContentExtension.appex
+YourAppNotificationServiceExtension.appex
+```
+
+> ❗️
+>
+> If the content extension is missing from `PlugIns`, iOS has nothing to launch. Action buttons don't appear, and Xcode never logs or stops at breakpoints inside `NotificationViewController`. To check, run the app, long-press a notification, then select **Debug > Attach to Process** in Xcode. If the list shows the service extension but not the content extension, the content extension isn't installed.
+
+## Projects generated by XcodeGen, Tuist, or similar tools
+
+If your Xcode project is generated from a manifest instead of maintained by hand, Xcode discards **changes made in its UI the next time you regenerate the project**. Declare every setting below in the manifest.
+
+For each extension target, declare:
+
+- The `ExponeaSDK-Notifications` dependency
+- `UserNotificationsUI.framework` for the content extension
+- The `Info.plist` keys from Step 3, including `UNNotificationExtensionCategory` and `NSExtensionPrincipalClass`
+
+`UserNotifications.framework` links itself, so you don't need to declare it (see Step 2).
+
+On each **app** target, also declare both extension targets as dependencies, so they're embedded.
+
+An XcodeGen example:
+
+```yaml
+targets:
+  YourAppNotificationServiceExtension:
+    type: app-extension
+    platform: iOS
+    sources: Extensions/NotificationServiceExtension
+    dependencies:
+      - package: ExponeaSDK
+        product: ExponeaSDK-Notifications
+
+  YourAppNotificationContentExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extensions/NotificationContentExtension
+        excludes:
+          - MainInterface.storyboard
+    dependencies:
+      - package: ExponeaSDK
+        product: ExponeaSDK-Notifications
+      - sdk: UserNotificationsUI.framework
+
+  YourApp:
+    type: application
+    platform: iOS
+    dependencies:
+      - target: YourAppNotificationServiceExtension
+      - target: YourAppNotificationContentExtension
+```
+
+XcodeGen automatically embeds an `app-extension` dependency of an `application` target, so you don't need an `embed` flag. After changing the manifest:
+
+1. Regenerate the project.
+2. Clean the build folder.
+3. Delete the app from the device or simulator.
+4. Reinstall the app.
+
+> ❗️
+>
+> If several app targets share one content extension source folder, keep `NSExtensionPrincipalClass` as `$(PRODUCT_MODULE_NAME).NotificationViewController`. Don't hardcode a specific module name, because it breaks every target whose module name differs.
+
+## Troubleshooting: action buttons don't appear
+
+Work through these checks in order. Each of these issues prevents the buttons from rendering on its own.
+
+1. **Is the content extension installed?** Check `PlugIns` as described in Step 4. This is the most common cause in generated projects.
+2. **Is `UserNotificationsUI.framework` linked?** Run the `otool -L` check from Step 2 against the built `.appex`. The framework isn't linked automatically, and a content extension without it displays an empty content area.
+3. **Did you delete `MainInterface.storyboard`?** Delete the file and remove `NSExtensionMainStoryboard` from `Info.plist`. If the key remains, iOS loads the storyboard and ignores `NSExtensionPrincipalClass`.
+4. **Does `UNNotificationExtensionCategory` read exactly `EXPONEA_ACTIONABLE`?** Check the built `Info.plist` as well as the **Info** tab in Xcode:
+   ```bash
+   plutil -p "path/to/YourExtension.appex/Info.plist"
+   ```
+5. **Does `NSExtensionPrincipalClass` resolve?** It must be `<module name>.NotificationViewController`, where the module name matches the `Product Module Name` of the extension target.
+6. **Does the service extension set the category?** Log `content.categoryIdentifier` in your content handler. The logged value should be `EXPONEA_ACTIONABLE`.
+
+If the log line never prints, the content handler isn't being called. First, check that the push payload contains `"mutable-content": 1` inside `aps`. Without it, iOS doesn't run the service extension at all. It's easy to miss in a hand-written payload sent with `xcrun simctl push`.
+
+Then, check that `ExponeaNotificationService` is initialized with a valid App Group and that the value resolves at runtime. Inside an extension, `Bundle.main` reads the extension's own `Info.plist`, not the app's, so the key must be present there.
+
+> 📘
+>
+> Extensions run in their own processes, so their `os_log` output doesn't appear in the Xcode console when the debugger is attached to the app. To see it, open Console.app, select the device, and enable **Action > Include Info Messages**. On a simulator, run:
+> ```bash
+> xcrun simctl spawn booted log stream --level debug --predicate 'subsystem == "your.subsystem"'
+> ```
