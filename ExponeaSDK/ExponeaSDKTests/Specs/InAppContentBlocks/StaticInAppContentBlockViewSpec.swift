@@ -474,6 +474,463 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
         XCTAssertEqual(reportedHeight, 100)
     }
 
+    // stopIntegration may run its callbacks off-main; the height constraint must only change on main.
+    func testIntegrationStopFromBackgroundChangesLayoutOnlyOnMain() throws {
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        let shown = expectation(description: "content height")
+        let collapsed = expectation(description: "collapsed height")
+        var shownHeight: CGFloat = 0
+        view.publicHeightUpdate = { data in
+            if data.height > 0 {
+                shownHeight = data.height
+                shown.fulfill()
+            } else {
+                collapsed.fulfill()
+            }
+        }
+        view.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_1"))
+        wait(for: [shown], timeout: 2)
+        // Match the height the view reported; it adjusts the calculator height for padding.
+        let height = try XCTUnwrap(
+            ([view] + view.subviews).flatMap(\.constraints).first {
+                $0.firstAttribute == .height && $0.constant == shownHeight
+            }
+        )
+
+        // Main is blocked, so a hop to main cannot run before the background read.
+        var constantRightAfterStop: CGFloat = -1
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            stopCallback?()
+            constantRightAfterStop = height.constant
+            done.signal()
+        }
+        XCTAssertEqual(done.wait(timeout: .now() + 2), .success)
+
+        XCTAssertEqual(constantRightAfterStop, shownHeight)
+        wait(for: [collapsed], timeout: 2)
+        XCTAssertEqual(height.constant, 0)
+    }
+
+    // A first render still animating in when stop runs must not expand the block again afterwards.
+    func testStopDuringFirstRenderDoesNotExpandBlockAgain() {
+        defer { IntegrationManager.shared.isStopped = false }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        var reported: [CGFloat] = []
+        view.publicHeightUpdate = { reported.append($0.height) }
+
+        // Starts the placeholder animation; its completion applies the height later.
+        view.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_1"))
+        IntegrationManager.shared.isStopped = true
+        stopCallback?()
+        settleMainQueue(for: 1)
+
+        XCTAssertEqual(reported, [])
+        XCTAssertEqual(expandedHeightConstraints(in: view), [])
+    }
+
+    // A height measured after stop (a render that finishes late) must be ignored.
+    func testHeightUpdateAfterStopIsIgnored() {
+        defer { IntegrationManager.shared.isStopped = false }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        var reported: [CGFloat] = []
+        view.publicHeightUpdate = { reported.append($0.height) }
+
+        IntegrationManager.shared.isStopped = true
+        stopCallback?()
+        view.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_1"))
+        settleMainQueue(for: 1)
+
+        XCTAssertEqual(reported, [])
+        XCTAssertEqual(expandedHeightConstraints(in: view), [])
+    }
+
+    // A carousel height measured after stop must not expand it again.
+    func testCarouselHeightUpdateAfterStopIsIgnored() throws {
+        defer { IntegrationManager.shared.isStopped = false }
+        let carousel = CarouselInAppContentBlockView(placeholder: "ph_carousel_probe")
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        let height = try XCTUnwrap(carousel.subviews.flatMap(\.constraints).first { $0.firstAttribute == .height })
+
+        IntegrationManager.shared.isStopped = true
+        stopCallback?()
+        settleMainQueue(for: 0.2)
+        XCTAssertEqual(height.constant, 0)
+
+        carousel.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_carousel_probe"))
+        settleMainQueue(for: 0.5)
+        XCTAssertEqual(height.constant, 0)
+    }
+
+    // configure after stop sets isStopped back to false; a late height from the old render must still be ignored,
+    // and content loaded after that must show again.
+    func testStaticBlockStaysCollapsedAfterStopThenConfigureUntilNewContentLoads() {
+        defer { IntegrationManager.shared.isStopped = false }
+        let animationsEnabled = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(animationsEnabled) }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        var reported: [CGFloat] = []
+        let shown = expectation(description: "content height")
+        view.publicHeightUpdate = { data in
+            reported.append(data.height)
+            if data.height == 100 { shown.fulfill() }
+        }
+        view.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_1"))
+        wait(for: [shown], timeout: 2)
+
+        IntegrationManager.shared.isStopped = true
+        stopCallback?()
+        IntegrationManager.shared.isStopped = false
+        view.calculator.heightUpdate?(.init(height: 150, placeholderId: "ph_1"))
+        settleMainQueue(for: 0.5)
+
+        XCTAssertEqual(reported, [100, 0])
+        XCTAssertEqual(expandedHeightConstraints(in: view), [])
+
+        // load() and reload() reach the view through loadContent.
+        let reshown = expectation(description: "new content height")
+        view.publicHeightUpdate = { data in
+            reported.append(data.height)
+            if data.height == 50 { reshown.fulfill() }
+        }
+        view.loadContentForTest(html: "<html><body style=\"margin:0\"><div style=\"height:50px\"></div></body></html>")
+        wait(for: [reshown], timeout: 10)
+        XCTAssertEqual(reported, [100, 0, 50])
+    }
+
+    // Stop removes all stop callbacks, so content shown after configure must register again for the next stop.
+    func testStaticBlockCollapsesOnASecondStopAfterConfigure() throws {
+        defer { IntegrationManager.shared.isStopped = false }
+        let animationsEnabled = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(animationsEnabled) }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        let firstStop = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        IntegrationManager.shared.isStopped = true
+        firstStop?()
+        IntegrationManager.shared.onIntegrationStoppedCallbacks.removeAll()
+        IntegrationManager.shared.isStopped = false
+
+        var reported: [CGFloat] = []
+        let shown = expectation(description: "new content height")
+        let collapsed = expectation(description: "collapsed by the second stop")
+        view.publicHeightUpdate = { data in
+            reported.append(data.height)
+            if data.height > 0 {
+                shown.fulfill()
+            } else {
+                collapsed.fulfill()
+            }
+        }
+        view.loadContentForTest(html: "<html><body style=\"margin:0\"><div style=\"height:50px\"></div></body></html>")
+        wait(for: [shown], timeout: 10)
+
+        let secondStop = try XCTUnwrap(IntegrationManager.shared.onIntegrationStoppedCallbacks.last)
+        IntegrationManager.shared.isStopped = true
+        secondStop()
+        wait(for: [collapsed], timeout: 2)
+        XCTAssertEqual(reported, [50, 0])
+        XCTAssertEqual(expandedHeightConstraints(in: view), [])
+    }
+
+    // Content from a request that was still running when stop ran must not be shown, now or after configure.
+    func testStaticContentArrivingWhileStoppedIsNotShown() {
+        defer { IntegrationManager.shared.isStopped = false }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        var reported: [CGFloat] = []
+        view.publicHeightUpdate = { reported.append($0.height) }
+
+        IntegrationManager.shared.isStopped = true
+        view.loadContentForTest(html: "<html><body style=\"margin:0\"><div style=\"height:50px\"></div></body></html>")
+        IntegrationManager.shared.isStopped = false
+        settleMainQueue(for: 3)
+
+        XCTAssertEqual(reported, [])
+        XCTAssertFalse(view.hasCreatedWebViews)
+    }
+
+    func testCarouselCollapsesOnASecondStopAfterConfigure() throws {
+        defer { IntegrationManager.shared.isStopped = false }
+        let response = carouselResponse(placeholder: "ph_carousel_second_stop")
+        InAppContentBlocksManager.manager.inAppContentBlockMessages = [response]
+        let carousel = BackgroundFilterCarouselView(placeholder: "ph_carousel_second_stop")
+        carousel.responses = [response]
+        let height = try XCTUnwrap(carousel.subviews.flatMap(\.constraints).first { $0.firstAttribute == .height })
+        let firstStop = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        IntegrationManager.shared.isStopped = true
+        firstStop?()
+        IntegrationManager.shared.onIntegrationStoppedCallbacks.removeAll()
+        IntegrationManager.shared.isStopped = false
+
+        carousel._testOnly_applyCarouselData()
+        waitUntilExpanded(height)
+
+        let secondStop = try XCTUnwrap(IntegrationManager.shared.onIntegrationStoppedCallbacks.last)
+        IntegrationManager.shared.isStopped = true
+        secondStop()
+        settleMainQueue(for: 0.2)
+        XCTAssertEqual(height.constant, 0)
+    }
+
+    // clearLocalCustomerData also runs and removes the stop callbacks; content shown after it must register again.
+    func testStaticBlockCollapsesOnStopAfterClearLocalCustomerData() throws {
+        let appGroup = "group.test.exponea.content-block.clear-then-stop"
+        defer { UserDefaults(suiteName: appGroup)?.removePersistentDomain(forName: appGroup) }
+        let animationsEnabled = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(animationsEnabled) }
+        Exponea.shared = ExponeaInternal()
+        try Configuration(
+            projectToken: "token",
+            authorization: .none,
+            baseUrl: Constants.Repository.baseUrl,
+            appGroup: appGroup
+        ).saveToUserDefaults()
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        Exponea.shared.clearLocalCustomerData(appGroup: appGroup)
+        Exponea.shared.configure(with: configuration)
+        settleContentBlockWebViewWork()
+
+        var reported: [CGFloat] = []
+        let shown = expectation(description: "content height")
+        let collapsed = expectation(description: "collapsed by stop")
+        view.publicHeightUpdate = { data in
+            reported.append(data.height)
+            if data.height > 0 {
+                shown.fulfill()
+            } else {
+                collapsed.fulfill()
+            }
+        }
+        view.loadContentForTest(html: "<html><body style=\"margin:0\"><div style=\"height:50px\"></div></body></html>")
+        wait(for: [shown], timeout: 10)
+
+        let stopped = expectation(description: "stop completion")
+        Exponea.shared.stopIntegration { stopped.fulfill() }
+        wait(for: [collapsed, stopped], timeout: 10, enforceOrder: true)
+        XCTAssertEqual(reported, [50, 0])
+    }
+
+    // The placeholder animation can complete after stop and a configure that follows right away.
+    func testPlaceholderAnimationAfterStopThenConfigureDoesNotExpandBlock() {
+        defer { IntegrationManager.shared.isStopped = false }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        var reported: [CGFloat] = []
+        view.publicHeightUpdate = { reported.append($0.height) }
+
+        view.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_1"))
+        IntegrationManager.shared.isStopped = true
+        stopCallback?()
+        IntegrationManager.shared.isStopped = false
+        settleMainQueue(for: 1)
+
+        XCTAssertEqual(reported, [])
+        XCTAssertEqual(expandedHeightConstraints(in: view), [])
+    }
+
+    // Collapsing to no content does not expand anything, so its completion still runs after stop.
+    func testEmptyContentStillReportsNoMessageWhenStopRunsDuringTheAnimation() {
+        defer { IntegrationManager.shared.isStopped = false }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        let noMessage = expectation(description: "no message found")
+        view.behaviourCallback = SimpleBehaviourCallback(onNoMessageFoundAction: { _ in noMessage.fulfill() })
+
+        view.loadContentForTest(html: "")
+        IntegrationManager.shared.isStopped = true
+        wait(for: [noMessage], timeout: 2)
+    }
+
+    func testCarouselStaysCollapsedAfterStopThenConfigureUntilNewContentLoads() throws {
+        defer { IntegrationManager.shared.isStopped = false }
+        let response = carouselResponse(placeholder: "ph_carousel_reconfigure")
+        InAppContentBlocksManager.manager.inAppContentBlockMessages = [response]
+        let carousel = BackgroundFilterCarouselView(placeholder: "ph_carousel_reconfigure")
+        carousel.responses = [response]
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        let height = try XCTUnwrap(carousel.subviews.flatMap(\.constraints).first { $0.firstAttribute == .height })
+
+        IntegrationManager.shared.isStopped = true
+        stopCallback?()
+        IntegrationManager.shared.isStopped = false
+        carousel.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_carousel_reconfigure"))
+        settleMainQueue(for: 0.5)
+        XCTAssertEqual(height.constant, 0)
+
+        carousel._testOnly_applyCarouselData()
+        waitUntilExpanded(height)
+    }
+
+    // A carousel load started before stop must not render after a configure that follows the stop.
+    func testCarouselLoadStartedBeforeStopDoesNotRenderAfterConfigure() throws {
+        defer { IntegrationManager.shared.isStopped = false }
+        let response = carouselResponse(placeholder: "ph_carousel_inflight")
+        InAppContentBlocksManager.manager.inAppContentBlockMessages = [response]
+        let carousel = BackgroundFilterCarouselView(placeholder: "ph_carousel_inflight")
+        carousel.responses = [response]
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        let height = try XCTUnwrap(carousel.subviews.flatMap(\.constraints).first { $0.firstAttribute == .height })
+
+        // Main stays busy until the settle below, so the filter result is applied after configure.
+        carousel._testOnly_applyCarouselData()
+        IntegrationManager.shared.isStopped = true
+        stopCallback?()
+        IntegrationManager.shared.isStopped = false
+        settleMainQueue(for: 3)
+
+        XCTAssertFalse(carousel.isCalculatorCreated)
+        XCTAssertEqual(height.constant, 0)
+    }
+
+    // Carousel data that arrives after stop must not start a render or the carousel.
+    func testCarouselDataArrivingAfterStopDoesNotRender() throws {
+        defer { IntegrationManager.shared.isStopped = false }
+        let response = carouselResponse(placeholder: "ph_carousel_late")
+        InAppContentBlocksManager.manager.inAppContentBlockMessages = [response]
+        let carousel = BackgroundFilterCarouselView(placeholder: "ph_carousel_late")
+        carousel.responses = [response]
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        let height = try XCTUnwrap(carousel.subviews.flatMap(\.constraints).first { $0.firstAttribute == .height })
+
+        IntegrationManager.shared.isStopped = true
+        stopCallback?()
+        // Stands in for a load that was already in flight when stop ran.
+        carousel._testOnly_applyCarouselData()
+        settleMainQueue(for: 3)
+
+        XCTAssertFalse(carousel.isCalculatorCreated)
+        XCTAssertEqual(height.constant, 0)
+    }
+
+    // An off-main stop sets isStopped before its callback renews the reload token on main, so a filter result
+    // already queued on main still carries the current token.
+    func testCarouselDataQueuedBeforeTheStopCallbackDoesNotRenderAfterConfigure() throws {
+        defer { IntegrationManager.shared.isStopped = false }
+        let response = carouselResponse(placeholder: "ph_carousel_queued")
+        InAppContentBlocksManager.manager.inAppContentBlockMessages = [response]
+        let carousel = BackgroundFilterCarouselView(placeholder: "ph_carousel_queued")
+        carousel.responses = [response]
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        let height = try XCTUnwrap(carousel.subviews.flatMap(\.constraints).first { $0.firstAttribute == .height })
+
+        carousel._testOnly_applyCarouselData()
+        IntegrationManager.shared.isStopped = true
+        settleMainQueue(for: 1)
+        stopCallback?()
+        IntegrationManager.shared.isStopped = false
+        settleMainQueue(for: 3)
+
+        XCTAssertFalse(carousel.isCalculatorCreated)
+        XCTAssertEqual(height.constant, 0)
+    }
+
+    // The real stop from a background queue, as integrators call it: the block collapses on main before the
+    // stop completion runs.
+    func testStopIntegrationFromBackgroundCollapsesBlockBeforeCompletion() {
+        let animationsEnabled = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(animationsEnabled) }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        var events: [String] = []
+        let shown = expectation(description: "content height")
+        let stopped = expectation(description: "stop completion")
+        view.publicHeightUpdate = { data in
+            events.append("height \(Int(data.height)) main=\(Thread.isMainThread)")
+            if data.height > 0 { shown.fulfill() }
+        }
+        view.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_1"))
+        wait(for: [shown], timeout: 2)
+
+        DispatchQueue.global().async {
+            Exponea.shared.stopIntegration {
+                events.append("completion")
+                stopped.fulfill()
+            }
+        }
+        wait(for: [stopped], timeout: 10)
+
+        XCTAssertEqual(events, ["height 100 main=true", "height 0 main=true", "completion"])
+        XCTAssertEqual(expandedHeightConstraints(in: view), [])
+    }
+
+    private func carouselResponse(placeholder: String) -> InAppContentBlockResponse {
+        var personalized = PersonalizedInAppContentBlockResponse.getSample(status: .ok, ttlSeen: Date())
+        var payload = NormalizedResult()
+        payload.html = "<html><body style='margin:0'><div style='height:120px'>carousel</div></body></html>"
+        personalized.htmlPayload = payload
+        return SampleInAppContentBlocks.getSampleIninAppContentBlocks(
+            dateFilter: .init(enabled: false, fromDate: nil, toDate: nil),
+            placeholders: [placeholder],
+            personalized: personalized
+        )
+    }
+
+    // Waits for the carousel's real render to measure its content (above the 1pt it starts with).
+    private func waitUntilExpanded(_ height: NSLayoutConstraint) {
+        let expanded = expectation(description: "carousel expanded")
+        func poll() {
+            if height.constant > 1 {
+                expanded.fulfill()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+            }
+        }
+        poll()
+        wait(for: [expanded], timeout: 10)
+    }
+
+    private func settleMainQueue(for seconds: TimeInterval) {
+        let settled = expectation(description: "main queue settled")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { settled.fulfill() }
+        wait(for: [settled], timeout: seconds + 2)
+    }
+
+    // Explicit height constraints above 0 on the view or its content (autoresizing ones excluded).
+    private func expandedHeightConstraints(in view: UIView) -> [CGFloat] {
+        let views: [UIView] = [view] + view.subviews
+        let constraints: [NSLayoutConstraint] = views.flatMap { $0.constraints }
+        let explicit = constraints.filter { type(of: $0) == NSLayoutConstraint.self }
+        return explicit.filter { $0.firstAttribute == .height && $0.constant > 0 }.map { $0.constant }
+    }
+
+    // Same contract for the carousel: height and timer change only on main after an off-main stop.
+    func testCarouselIntegrationStopFromBackgroundChangesLayoutOnlyOnMain() throws {
+        let carousel = StopRecordingCarouselView(placeholder: "ph_carousel_stop")
+        let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
+        let height = try XCTUnwrap(
+            carousel.subviews.flatMap(\.constraints).first { $0.firstAttribute == .height }
+        )
+        let shownHeight = height.constant
+        XCTAssertGreaterThan(shownHeight, 0)
+        let callsBefore = carousel.stopTimerThreads.count
+        let timerStopped = expectation(description: "timer stopped")
+        timerStopped.assertForOverFulfill = false
+        carousel.onStopTimer = { timerStopped.fulfill() }
+
+        // Main is blocked, so a hop to main cannot run before the background read.
+        var constantRightAfterStop: CGFloat = -1
+        var callsRightAfterStop = -1
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            stopCallback?()
+            constantRightAfterStop = height.constant
+            callsRightAfterStop = carousel.stopTimerThreads.count
+            done.signal()
+        }
+        XCTAssertEqual(done.wait(timeout: .now() + 2), .success)
+
+        XCTAssertEqual(constantRightAfterStop, shownHeight)
+        XCTAssertEqual(callsRightAfterStop, callsBefore)
+        wait(for: [timerStopped], timeout: 2)
+        XCTAssertEqual(height.constant, 0)
+        XCTAssertTrue(carousel.stopTimerThreads.dropFirst(callsBefore).allSatisfy { $0 })
+    }
+
     func testPublicHeightUpdateIsNotCalledWhenPlaceholderStaysEmpty() {
         let animationsEnabled = UIView.areAnimationsEnabled
         UIView.setAnimationsEnabled(false)
@@ -552,6 +1009,18 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
         wait(for: [created], timeout: 3)
 
         XCTAssertEqual(ContentBlockWebViewFactory.createdOffMainThreadCount, offMainBefore)
+    }
+}
+
+/// Records on which thread `stopTimer()` runs.
+private final class StopRecordingCarouselView: CarouselInAppContentBlockView {
+    var stopTimerThreads: [Bool] = []
+    var onStopTimer: (() -> Void)?
+
+    override func stopTimer() {
+        stopTimerThreads.append(Thread.isMainThread)
+        super.stopTimer()
+        onStopTimer?()
     }
 }
 

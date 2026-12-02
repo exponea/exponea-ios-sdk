@@ -86,6 +86,8 @@ open class CarouselInAppContentBlockView: UIView {
     private var hasStartedCarousel = false
     private var reloadToken = UUID()
     private var pendingInitialApplyWorkItem: DispatchWorkItem?
+    // The stop epoch of the carousel data being shown; heights from an earlier epoch belong to content shown before a stop.
+    private var renderEpoch = IntegrationManager.shared.stopEpoch
     private let carouselStartDelay: TimeInterval = 0.5
     private let carouselInitialApplyDelay: TimeInterval = 0.1
 
@@ -123,14 +125,26 @@ open class CarouselInAppContentBlockView: UIView {
             }
             .store(in: &cancellables)
 
-        IntegrationManager.shared.onIntegrationStoppedCallbacks.append { [weak self] in
-            guard let self else { return }
-            self.height?.constant = 0
-            self.stopTimer()
-            self.layoutIfNeeded()
-        }
+        registerStopCallback()
 
         redrawWithNewHeight(inputView: self, loadedInAppContentBlocksView: collectionView, height: 1)
+    }
+
+    // Stop runs each callback once and then removes them all.
+    private func registerStopCallback() {
+        IntegrationManager.shared.onIntegrationStoppedCallbacks.append { [weak self] in
+            guard let self else { return }
+            // Stop can run off-main; Auto Layout must not.
+            onMain {
+                // Drop loads still in flight, as performReload does; configure resets isStopped before they land.
+                self.pendingInitialApplyWorkItem?.cancel()
+                self.pendingInitialApplyWorkItem = nil
+                self.reloadToken = UUID()
+                self.height?.constant = 0
+                self.stopTimer()
+                self.layoutIfNeeded()
+            }
+        }
     }
 
     private func makeCalculator() -> WKWebViewHeightCalculator {
@@ -138,6 +152,8 @@ open class CarouselInAppContentBlockView: UIView {
         isCalculatorCreated = true
         calculator.heightUpdate = { [weak self] height in
             guard let self else { return }
+            // Content shown before a stop must not expand the collapsed carousel, even after configure.
+            guard self.renderEpoch == IntegrationManager.shared.stopEpoch else { return }
             let height = self.customHeight ?? height.height
             self.redrawWithNewHeight(inputView: self, loadedInAppContentBlocksView: collectionView, height: height)
             defaultBehaviourCallback.onHeightUpdate(placeholderId: placeholder, height: height)
@@ -277,6 +293,14 @@ open class CarouselInAppContentBlockView: UIView {
 
     private func applyFilteredCarouselData(_ data: [InAppContentBlockResponse], phase: CarouselLoadPhase) {
         dispatchPrecondition(condition: .onQueue(.main))
+        // A load still running when stop ran must not render, now or after configure. An off-main stop sets
+        // isStopped before its callback renews reloadToken on main, so the token check alone misses this.
+        guard !IntegrationManager.shared.isStopped else { return }
+        if renderEpoch != IntegrationManager.shared.stopEpoch {
+            // The last stop used up this view's stop callback; the content shown now needs one for the next stop.
+            renderEpoch = IntegrationManager.shared.stopEpoch
+            registerStopCallback()
+        }
         guard !data.isEmpty else {
             if phase == .full {
                 self.notifyNoMessageFound()

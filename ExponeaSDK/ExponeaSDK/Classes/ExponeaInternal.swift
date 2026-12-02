@@ -757,6 +757,8 @@ public extension ExponeaInternal {
                 "appGroup": appGroup
             ]
         )
+        // Removing the stop callbacks counts as a stop, so content blocks register theirs again on new content.
+        IntegrationManager.shared.stopEpoch += 1
         IntegrationManager.shared.onIntegrationStoppedCallbacks.forEach { $0() }
         IntegrationManager.shared.onIntegrationStoppedCallbacks.removeAll()
         notificationsManager?.handlePushTokenRegistered(token: "")

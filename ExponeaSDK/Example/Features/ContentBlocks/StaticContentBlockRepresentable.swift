@@ -19,9 +19,10 @@ struct StaticContentBlockRepresentable: UIViewRepresentable {
             callback = EventReportingContentBlockCallback(wrapped: callback, onEvent: onEvent)
         }
         view.behaviourCallback = callback
-        view.heightCompletion = { height in
+        // Unlike heightCompletion, this also reports 0 when shown content goes away (stop, empty reload).
+        view.publicHeightUpdate = { data in
             DispatchQueue.main.async {
-                onHeightChange?(CGFloat(height))
+                onHeightChange?(data.height)
             }
         }
         // deferredLoad defers the fetch until an explicit reload(), which runs once the view is set up.

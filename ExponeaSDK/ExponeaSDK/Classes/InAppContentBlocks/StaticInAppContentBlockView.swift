@@ -80,6 +80,8 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
     private var contentReadyFlag: Bool?
     private var assignedMessage: InAppContentBlockResponse?
     private var didReportMessageShown = false
+    // The stop epoch of the content being rendered; heights from an earlier epoch belong to content shown before a stop.
+    private var renderEpoch = IntegrationManager.shared.stopEpoch
 
     public init(placeholder: String, deferredLoad: Bool = false, heightCompletion: TypeBlock<Int>? = nil) {
         self.placeholder = placeholder
@@ -90,12 +92,20 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
             getContent()
         }
 
+        registerStopCallback()
+    }
+
+    // Stop runs each callback once and then removes them all.
+    private func registerStopCallback() {
         IntegrationManager.shared.onIntegrationStoppedCallbacks.append { [weak self] in
             guard let self else { return }
-            self.height?.constant = 0
-            self.sizeToFit()
-            self.layoutIfNeeded()
-            onMain { self.reportPublicHeightCollapsedIfNeeded() }
+            // Stop can run off-main; Auto Layout must not.
+            onMain {
+                self.height?.constant = 0
+                self.sizeToFit()
+                self.layoutIfNeeded()
+                self.reportPublicHeightCollapsedIfNeeded()
+            }
         }
     }
 
@@ -116,6 +126,8 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
             let usableData = CalculatorData(height: usableHeight, placeholderId: height.placeholderId)
             // The display web view is created lazily, so check it on main.
             onMain {
+                // A render started before a stop must not expand the collapsed block, even after configure.
+                guard self.renderEpoch == IntegrationManager.shared.stopEpoch else { return }
                 if self.webview.superview != nil {
                     self.height?.constant = usableHeight
                     self.heightCompletion?(Int(usableHeight))
@@ -227,6 +239,8 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
         html: String,
         message: InAppContentBlockResponse?
     ) {
+        // A request still running when stop ran must not show its content, now or after configure.
+        guard !IntegrationManager.shared.isStopped else { return }
         guard !html.isEmpty else {
             if skipNativeRendering {
                 onMain {
@@ -243,6 +257,11 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
             return
         }
         self.html = html
+        if renderEpoch != IntegrationManager.shared.stopEpoch {
+            // The last stop used up this view's stop callback; the content shown now needs one for the next stop.
+            renderEpoch = IntegrationManager.shared.stopEpoch
+            registerStopCallback()
+        }
         self.assignedMessage = message
         self.didReportMessageShown = false
         if skipNativeRendering {
@@ -266,6 +285,7 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
         onCompletion: @escaping EmptyBlock
     ) {
         onMain {
+            let epoch = IntegrationManager.shared.stopEpoch
             let duration: TimeInterval = 0.3
             loadedInAppContentBlocksView.alpha = 0
             UIView.animate(withDuration: duration) {
@@ -275,6 +295,9 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
                     onCompletion()
                     return
                 }
+                // Stop may have collapsed the block while this animation ran. Skipping onCompletion is intended
+                // here: it would report the new height. Collapsing to 0 expands nothing, so it still completes.
+                guard height == 0 || epoch == IntegrationManager.shared.stopEpoch else { return }
                 if isDone {
                     loadedInAppContentBlocksView.constraints.forEach { cons in
                         self.removeConstraint(cons)

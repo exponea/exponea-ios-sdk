@@ -28,7 +28,8 @@ final class InAppMessagePresenter: InAppMessagePresenterType {
 
         IntegrationManager.shared.onIntegrationStoppedCallbacks.append { [weak self] in
             guard let self else { return }
-            self.closeInApp()
+            // Stop can run off-main; view removal must not.
+            onMain { self.closeInApp() }
         }
     }
 

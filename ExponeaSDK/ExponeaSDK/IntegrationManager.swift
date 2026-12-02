@@ -15,6 +15,12 @@ public class IntegrationManager {
         willSet {
             UserDefaults(suiteName: Exponea.shared.configuration?.appGroup ?? Constants.General.userDefaultsSuite)?.set(newValue, forKey: "isStopped")
         }
+        didSet {
+            if isStopped && !oldValue { stopEpoch += 1 }
+        }
     }
+    /// Goes up on every stop and never goes back, unlike `isStopped`, which `configure` resets.
+    /// Views record it when they render and ignore results from renders started before a stop.
+    internal var stopEpoch = 0
     private init() {}
 }
