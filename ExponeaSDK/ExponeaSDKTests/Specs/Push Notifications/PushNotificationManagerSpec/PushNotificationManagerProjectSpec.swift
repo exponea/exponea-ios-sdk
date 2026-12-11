@@ -1704,6 +1704,29 @@ final class PushNotificationManagerProjectSpec: QuickSpec {
                 }
             }
 
+            context("should not send notification_state on .onTokenChange when permission stays denied across cold launches") {
+                it("stays silent on a later launch when authorization is required and the denied state was already tracked") {
+                    // State left behind by an earlier launch that tracked the denied token.
+                    trackingManager.customerPushToken = "stable-token"
+                    let sdkDefaults = UserDefaults(suiteName: Constants.General.userDefaultsSuite)!
+                    sdkDefaults.set(true, forKey: Constants.General.notificationStateTracked)
+                    sdkDefaults.set("1.0.0", forKey: Constants.General.notificationStateAppVersion)
+                    sdkDefaults.set(false, forKey: Constants.General.notificationStateLastPermissionFlag)
+                    UNAuthorizationStatusProvider.current = MockUNAuthorizationStatusProviding(status: .denied)
+
+                    createPushManager(
+                        requirePushAuthorization: true,
+                        currentToken: "stable-token",
+                        tokenTrackFrequency: .onTokenChange,
+                        lastTokenTrackDate: Date(),
+                        currentAppVersion: "1.0.0"
+                    )
+                    pushManager.applicationDidBecomeActive()
+
+                    expect(trackingManager.trackedEvents).to(haveCount(0))
+                }
+            }
+
             context("should not synthesise a permission-driven notification_state on .onTokenChange when no baseline exists") {
                 it("treats a missing permission flag as 'no comparison possible' instead of fabricating a change against false") {
                     // Token unchanged, no persisted permission flag, OS permission denied.

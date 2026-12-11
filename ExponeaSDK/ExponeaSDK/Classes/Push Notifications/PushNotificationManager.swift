@@ -525,9 +525,11 @@ final class PushNotificationManager: NSObject, PushNotificationManagerType {
         UNAuthorizationStatusProvider.current.isAuthorized { authorized in
             self.stateQueue.sync {
                 if self.requirePushAuthorization && !authorized {
-                    if self.currentPushToken?.isTokenValid == true {
+                    // The stored token loads as valid on every cold start, so tracking here
+                    // directly would repeat the denied state on each launch.
+                    if self.currentPushToken != nil {
                         self.currentPushToken?.isTokenValid = false
-                        self.trackCurrentPushToken(isAuthorized: authorized)
+                        self.checkForPushTokenFrequency(isAuthorized: authorized)
                     }
                 } else {
                     let wasValid = self.currentPushToken?.isTokenValid
