@@ -481,7 +481,7 @@ public class HtmlNormalizer {
         }
         // style attributes
         do {
-            for styledEl in try document.select("[style]").array() {
+            for styledEl in try document.select("[style]").array() where !isRemovedByNormalization(styledEl) {
                 guard let styleAttrSource = try? styledEl.attr("style") else {
                     continue
                 }
@@ -513,7 +513,7 @@ public class HtmlNormalizer {
             Exponea.logger.log(.warning, message: "[HTML] Failure while reading style tag font source: \(error)")
         }
         do {
-            for styledEl in try document.select("[style]").array() {
+            for styledEl in try document.select("[style]").array() where !isRemovedByNormalization(styledEl) {
                 guard let styleAttrSource = try? styledEl.attr("style") else {
                     continue
                 }
@@ -561,6 +561,17 @@ public class HtmlNormalizer {
         return HtmlNormalizer.offlineResourceUrl(sourceUrl: resourceUrl, type: resourceType) ?? resourceUrl
     }
 
+    private func isRemovedByNormalization(_ element: Element) -> Bool {
+        switch element.tagNameNormal() {
+        case "script", "title", "iframe", "link":
+            return true
+        case "meta":
+            return (try? element.attr("name").lowercased()) != "viewport"
+        default:
+            return false
+        }
+    }
+
     private func prepareNormalizationContext(makeResourcesOffline: Bool) throws -> NormalizationContext {
         guard let document = document else {
             Exponea.logger.log(.warning, message: "[HTML] Document has not been initialized, no HTML to normalize")
@@ -570,14 +581,7 @@ public class HtmlNormalizer {
         var removedElements: [Element] = []
         for element in try document.getAllElements().array() {
             let tagName = element.tagNameNormal()
-            if tagName == "script"
-                || tagName == "title"
-                || tagName == "iframe"
-                || tagName == "link" {
-                removedElements.append(element)
-                continue
-            }
-            if tagName == "meta", try element.attr("name").lowercased() != "viewport" {
+            if isRemovedByNormalization(element) {
                 removedElements.append(element)
                 continue
             }

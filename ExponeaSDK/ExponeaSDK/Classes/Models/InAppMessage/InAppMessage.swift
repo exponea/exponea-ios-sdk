@@ -94,21 +94,21 @@ public struct InAppMessage: Codable, Equatable {
         self.name = try container.decode(String.self, forKey: .name)
         self.rawMessageType = try container.decodeIfPresent(String.self, forKey: .rawMessageType)
         self.rawFrequency = try container.decode(String.self, forKey: .rawFrequency)
-        self.isRichText = try container.decode(Bool.self, forKey: .isRichText)
+        self.isRichText = try container.decodeIfPresent(Bool.self, forKey: .isRichText) ?? false
         if let isRichText = try? container.decodeIfPresent(Bool.self, forKey: .isRichText), isRichText {
             self.payload = try container.decodeIfPresent(RichInAppMessagePayload.self, forKey: .payload)
         } else {
             self.oldPayload = try container.decodeIfPresent(InAppMessagePayload.self, forKey: .payload)
         }
-        self.variantId = try container.decode(Int.self, forKey: .variantId)
-        self.variantName = try container.decode(String.self, forKey: .variantName)
+        self.variantId = try container.decodeIfPresent(Int.self, forKey: .variantId) ?? 0
+        self.variantName = try container.decodeIfPresent(String.self, forKey: .variantName) ?? ""
         self.trigger = try container.decode(EventFilter.self, forKey: .trigger)
         self.dateFilter = try container.decode(DateFilter.self, forKey: .dateFilter)
         self.priority = try container.decodeIfPresent(Int.self, forKey: .priority)
         self.delayMS = try container.decodeIfPresent(Int.self, forKey: .delayMS)
         self.timeoutMS = try container.decodeIfPresent(Int.self, forKey: .timeoutMS)
         self.payloadHtml = try container.decodeIfPresent(String.self, forKey: .payloadHtml)
-        self.isHtml = try container.decode(Bool.self, forKey: .isHtml)
+        self.isHtml = try container.decodeIfPresent(Bool.self, forKey: .isHtml) ?? false
         self.rawHasTrackingConsent = try container.decodeIfPresent(Bool.self, forKey: .rawHasTrackingConsent)
         self.consentCategoryTracking = try container.decodeIfPresent(String.self, forKey: .consentCategoryTracking)
     }
@@ -169,6 +169,11 @@ public struct InAppMessage: Codable, Equatable {
         }
         return true
     }
+    
+    func isPermanentlyExpired(at date: Date) -> Bool {
+        guard dateFilter.enabled, let end = dateFilter.endDate else { return false }
+        return end < date
+    }
 
     func applyEventFilter(event: [DataType]) -> Bool {
         let eventTypes = event.eventTypes
@@ -226,6 +231,33 @@ public struct InAppMessage: Codable, Equatable {
 
     func hasPayload() -> Bool {
         payload != nil || oldPayload != nil || (isHtml && payloadHtml != nil)
+    }
+    
+    /// Set for entries from the mobile bundle catalog, whose content loads when they are picked. Not encoded;
+    /// the cache keeps catalog entries in their own file.
+    var isCatalogEntry = false
+    
+    func merged(withContent content: InAppMessage) -> InAppMessage {
+        .init(
+            id: id,
+            name: name,
+            rawMessageType: content.rawMessageType,
+            rawFrequency: rawFrequency,
+            payload: content.payload,
+            oldPayload: content.oldPayload,
+            variantId: content.variantId,
+            variantName: content.variantName,
+            trigger: trigger,
+            dateFilter: dateFilter,
+            priority: priority,
+            delayMS: delayMS,
+            timeoutMS: timeoutMS,
+            payloadHtml: content.payloadHtml,
+            isHtml: content.isHtml,
+            hasTrackingConsent: content.rawHasTrackingConsent,
+            consentCategoryTracking: content.consentCategoryTracking,
+            isRichText: content.isRichText
+        )
     }
 }
 

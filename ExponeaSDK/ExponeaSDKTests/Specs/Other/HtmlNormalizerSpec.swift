@@ -1268,6 +1268,58 @@ final class HtmlNormalizerSpec: QuickSpec {
             expect(normalizedHtml).to(contain("exponea-cache://image/"))
             expect(normalizedHtml).toNot(contain(imageUrl))
         }
+
+        describe("resource collection skips elements that normalization removes") {
+            let image = "https://cdn.example.com/removed.png"
+            let font = "https://cdn.example.com/removed.woff"
+            let styledMarkup = "<img src='\(image)'>" +
+                "<div style=\"background-image: url('\(image)')\"></div>" +
+                "<style>@font-face { font-family: f; src: url('\(font)'); } " +
+                ".a { background-image: url('\(image)'); }</style>"
+
+            func collected(_ html: String) -> [String] {
+                let normalizer = HtmlNormalizer(html)
+                return normalizer.collectImages() + normalizer.collectFonts()
+            }
+
+            it("collects from kept elements") {
+                let urls = collected("<html><head></head><body>\(styledMarkup)</body></html>")
+                expect(urls).to(contain(image, font))
+            }
+
+            it("collects nothing from inside script") {
+                let html = "<html><head><script>document.write(\"\(styledMarkup)\")</script></head><body></body></html>"
+                expect(collected(html)).to(beEmpty())
+            }
+
+            it("collects nothing from inside title") {
+                let html = "<html><head><title>\(styledMarkup)</title></head><body></body></html>"
+                expect(collected(html)).to(beEmpty())
+            }
+
+            it("collects nothing from inside iframe") {
+                let html = "<html><head></head><body><iframe>\(styledMarkup)</iframe></body></html>"
+                expect(collected(html)).to(beEmpty())
+            }
+
+            it("collects nothing from link") {
+                let html = "<html><head><link rel='stylesheet' href='\(image)'></head><body></body></html>"
+                expect(collected(html)).to(beEmpty())
+            }
+
+            it("collects nothing from non-viewport meta") {
+                let html = "<html><head><meta property='og:image' content='\(image)'></head><body></body></html>"
+                expect(collected(html)).to(beEmpty())
+            }
+
+            it("collects nothing from style attributes of removed elements") {
+                let style = "style=\"background-image: url('\(image)'); src: url('\(font)')\""
+                let html = "<html><head><title \(style)></title><link rel='icon' \(style)>" +
+                    "<meta name='description' \(style)><script \(style)></script></head>" +
+                    "<body><iframe \(style)></iframe></body></html>"
+                expect(collected(html)).to(beEmpty())
+            }
+        }
     }
 }
 

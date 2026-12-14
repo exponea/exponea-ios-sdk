@@ -13,7 +13,7 @@ final class MockInAppMessagesManager: InAppMessagesManagerType {
         true
     }
     
-    func startIdentifyCustomerFlow(for event: [ExponeaSDK.DataType], isFromIdentifyCustomer: Bool, isFetchDisabled: Bool, isAnonymized: Bool, triggerCompletion: ExponeaSDK.TypeBlock<ExponeaSDK.IdentifyTriggerState>?) {
+    func startIdentifyCustomerFlow(for event: [ExponeaSDK.DataType], receivedAt: Date, isFromIdentifyCustomer: Bool, isFetchDisabled: Bool, isAnonymized: Bool, triggerCompletion: ExponeaSDK.TypeBlock<ExponeaSDK.IdentifyTriggerState>?) {
         
     }
     

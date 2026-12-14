@@ -108,6 +108,9 @@ public final class TelemetryUtility {
             "prewarmInAppContentBlocks":
                 "\(config.prewarmInAppContentBlocks)"
             + "\(config.prewarmInAppContentBlocks == defaultConfig.prewarmInAppContentBlocks ? " [default]" : "")",
+            "inAppMessagesOfflineEnabled":
+                "\(config.inAppMessagesOfflineEnabled)"
+            + "\(config.inAppMessagesOfflineEnabled == defaultConfig.inAppMessagesOfflineEnabled ? " [default]" : "")",
             "application_id": Constants.General.applicationID
         ]
     }

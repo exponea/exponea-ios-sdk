@@ -154,6 +154,9 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
     private static let refreshCacheAfter: TimeInterval = 60 * 30 // refresh on session start if cache is older than this
     private static let maxPendingMessageAge: TimeInterval = 3 // time window to show pending message after preloading
     @Atomic internal var pendingShowRequests: [String: InAppMessageShowRequest] = [:]
+    @Atomic private var contentCache: [String: InAppMessage] = [:] /// contentCache holds the merged message per customer and message, so a second pick doesn’t fetch the content again.
+    @Atomic private var ineligible: Set<String> = [] /// ineligible holds the messages whose content came back empty, so they aren’t picked again.
+    @Atomic private var contentLoad: (token: UUID, customerIds: [String: String])? /// contentLoad is set while a content load is running. A second pick that finds it set is dropped, and a load whose entry was cleared in the meantime throws its result away.
     private let flowState = IdentifyFlowState()
     private let identifyFlowWorkQueue = IdentifyFlowWorkQueue()
 
@@ -181,6 +184,7 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
         IntegrationManager.shared.onIntegrationStoppedCallbacks.append { [weak self] in
             guard let self else { return }
             self.pendingShowRequests.removeAll()
+            self.clearCatalogState()
             self.enqueueIdentifyFlowWork { [weak self] in
                 await self?.flowState.clearReplayState()
             }
@@ -192,6 +196,24 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
     private func isSessionStartEvent(_ event: [DataType]) -> Bool {
         event.eventTypes.contains(EventType.sessionStart.rawValue)
             || event.eventTypes.contains(Constants.EventTypes.sessionStart)
+    }
+    
+    private func contentKey(customerIds: [String: String], messageId: String) -> String {
+        let customer = customerIds.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
+        return customer + "|" + messageId
+    }
+
+    /// A catalog reload keeps a running content load for the current customer. A load for another customer is
+    /// cancelled so it does not block picks for the new one.
+    private func clearCatalogState(cancelRunningLoad: Bool = true) {
+        contentCache.removeAll()
+        ineligible.removeAll()
+        let current = Exponea.shared.trackingManager?.customerIds ?? [:]
+        _contentLoad.changeValue { load in
+            if cancelRunningLoad || load?.customerIds.compareWith(other: current) == false {
+                load = nil
+            }
+        }
     }
 
     private func eventCustomerIdsMatchForInApp(event: [DataType], current: [String: String]) -> Bool {
@@ -236,6 +258,7 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
 
     func anonymize() {
         pendingShowRequests.removeAll()
+        clearCatalogState()
         cache.clear()
         displayStatusStore.clear()
         enqueueIdentifyFlowWork { [weak self] in
@@ -250,6 +273,15 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
     @_disfavoredOverload
     private func preloadImage(for message: InAppMessage) -> Bool {
         preloadImage(for: message) != nil
+    }
+
+    /// The download blocks its thread for up to 10 s per image, so it must not run on the Swift concurrency pool.
+    private func preloadImageInBackground(for message: InAppMessage) async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: self.preloadImage(for: message))
+            }
+        }
     }
 
     @discardableResult private func preloadImage(for message: InAppMessage) -> UIImage? {
@@ -462,6 +494,110 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
             continuation.resume()
         }
     }
+    
+    private func present(
+        _ message: InAppMessage,
+        for event: [DataType],
+        receivedAt: Date
+    ) async {
+        guard message.isCatalogEntry else {
+            await showInAppMessage(message)
+            return
+        }
+        let customerIds = Exponea.shared.trackingManager?.customerIds ?? [:]
+        let key = contentKey(
+            customerIds: customerIds,
+            messageId: message.id
+        )
+        if let cached = contentCache[key] {
+            // A content block invalidate can delete a shared image while loaded content stays in memory.
+            guard await preloadImageInBackground(for: cached) else {
+                _contentCache.changeValue { $0[key] = nil }
+                Exponea.logger.log(.verbose, message: "[InApp] Image preload failed for '\(message.id)'")
+                return
+            }
+            guard isStillValid(for: customerIds), Date() < receivedAt.addingTimeInterval(10) else {
+                Exponea.logger.log(.verbose, message: "[InApp] Not showing '\(message.id)', window closed or state changed")
+                return
+            }
+            await showInAppMessage(cached)
+            return
+        }
+        let token = UUID()
+        var acquired = false
+        _contentLoad.changeValue { current in
+            if current == nil {
+                current = (token, customerIds)
+                acquired = true
+            }
+        }
+        guard acquired else {
+            Exponea.logger.log(.verbose, message: "[InApp] Content load already running, dropping '\(message.name)'")
+            return
+        }
+        Exponea.logger.log(.verbose, message: "[InApp] Fetching in-app messages with content for '\(message.id)'")
+        Task.detached { [weak self] in
+            await self?.loadContentAndShow(
+                message,
+                for: event,
+                customerIds: customerIds,
+                receivedAt: receivedAt,
+                token: token
+            )
+        }
+    }
+    
+    private func loadContentAndShow(
+        _ entry: InAppMessage,
+        for event: [DataType],
+        customerIds: [String: String],
+        receivedAt: Date,
+        token: UUID
+    ) async {
+        let result: Result<InAppMessage?> = await withCheckedContinuation { continuation in
+            repository.fetchInAppMessageContent(id: entry.id, for: customerIds) { continuation.resume(returning: $0) }
+        }
+        var owned = false
+        _contentLoad.changeValue { current in
+            if current?.token == token {
+                current = nil
+                owned = true
+            }
+        }
+        guard owned, isStillValid(for: customerIds) else {
+            Exponea.logger.log(.verbose, message: "[InApp] Dropping content for '\(entry.id)', state changed during load")
+            return
+        }
+        let key = contentKey(customerIds: customerIds, messageId: entry.id)
+        switch result {
+        case .failure(let error):
+            Exponea.logger.log(.error, message: "[InApp] Fetching content for '\(entry.id)' failed: \(error)")
+        case .success(nil):
+            _ineligible.changeValue { $0.insert(key) }
+            Exponea.logger.log(.verbose, message: "[InApp] Message '\(entry.id)' is not served to the customer")
+            guard Date() < receivedAt.addingTimeInterval(10), !presenter.presenting,
+                  let next = loadMessageToShow(for: event) else { return }
+            await present(next, for: event, receivedAt: receivedAt)
+        case .success(let content?):
+            var merged = entry.merged(withContent: content)
+            merged = await fetchImagesAndFonts(inAppMessages: [merged]).first ?? merged
+            guard await preloadImageInBackground(for: merged) else {
+                Exponea.logger.log(.verbose, message: "[InApp] Image preload failed for '\(entry.id)'")
+                return
+            }
+            _contentCache.changeValue { $0[key] = merged }
+            guard isStillValid(for: customerIds), Date() < receivedAt.addingTimeInterval(10), !presenter.presenting else {
+                Exponea.logger.log(.verbose, message: "[InApp] Not showing '\(entry.id)', window closed or state changed")
+                return
+            }
+            await showInAppMessage(merged)
+        }
+    }
+
+    private func isStillValid(for customerIds: [String: String]) -> Bool {
+        Exponea.shared.isAppForeground
+            && customerIds.compareWith(other: Exponea.shared.trackingManager?.customerIds ?? [:])
+    }
 
     private func trackInAppMessageError(
         _ message: InAppMessage,
@@ -624,12 +760,15 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
                 )
                 return
             }
+            let now = Date()
+            let messages = (response.data ?? []).filter { !$0.isPermanentlyExpired(at: now) }
             Exponea.logger.log(
                 .verbose,
-                message: "[InApp] Fetch completed \(response.data ?? []), total messages: \(response.data?.count ?? 0)"
+                message: "[InApp] Fetch completed \(messages), total messages: \(messages.count)"
             )
-            self.cache.saveInAppMessages(inAppMessages: response.data ?? [])
-            self.trackTelemetry(response.data ?? [])
+            self.cache.saveInAppMessages(inAppMessages: messages)
+            self.clearCatalogState(cancelRunningLoad: false)
+            self.trackTelemetry(messages)
             completion?()
         }
     }
@@ -647,7 +786,8 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
                         switch result {
                         case let .success(response):
                             if var currentCustomerIds = Exponea.shared.trackingManager?.customerIds, !currentCustomerIds.isEmpty {
-                                var messages = response.data ?? []
+                                let now = Date()
+                                var messages = (response.data ?? []).filter { !$0.isPermanentlyExpired(at: now) }
                                 messages = await self.fetchImagesAndFonts(inAppMessages: messages)
                                 self.checkAndClearCustomerIdsIfNeeded(event: event, currentCustomerIds: &currentCustomerIds)
                                 if !event.customerIds.compareWith(other: currentCustomerIds) {
@@ -662,6 +802,7 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
                                         message: "[InApp] Fetch completed \(messages), total messages: \(messages.count)"
                                     )
                                     self.cache.saveInAppMessages(inAppMessages: messages)
+                                    self.clearCatalogState(cancelRunningLoad: false)
                                     self.trackTelemetry(messages)
                                     continuation.resume(returning: true)
                                 }
@@ -686,11 +827,19 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
             eventWithType: .inappMessageFetch,
             properties: [
                 "count": String(messages.count),
-                "data": TelemetryUtility.toJson(messages.map { [
-                    "type": $0.rawMessageType ?? "",
-                    "isRichStyle": $0.isRichText.description,
-                    "messageId": $0.id
-                ] })
+                "data": TelemetryUtility.toJson(
+                    messages.map { message -> [String: String] in
+                        // The type of a catalog entry is known only after its content loads.
+                        if message.rawMessageType == nil {
+                            return ["messageId": message.id]
+                        }
+                        return [
+                            "type": message.rawMessageType ?? "",
+                            "isRichStyle": message.isRichText.description,
+                            "messageId": message.id
+                        ]
+                    }
+                )
             ]
         )
     }
@@ -730,6 +879,7 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
 
     internal func startIdentifyCustomerFlow(
         for event: [DataType],
+        receivedAt: Date = Date(),
         isFromIdentifyCustomer: Bool = false,
         isFetchDisabled: Bool = false,
         isAnonymized: Bool = false,
@@ -788,7 +938,7 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
             do {
                 try await isFetchInAppMessagesDone(for: event)
                 let message = try await loadMessageIfNeeded(event: event)
-                await showInAppMessage(message)
+                await present(message, for: event, receivedAt: receivedAt)
             } catch {
                 Exponea.logger.log(
                     .error,
@@ -823,7 +973,7 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
             do {
                 try await isFetchInAppMessagesDone(for: event)
                 let message = try await loadMessageIfNeeded(event: event)
-                await showInAppMessage(message)
+                await present(message, for: event, receivedAt: receivedAt)
                 if await flowState.isReplayInProgress(), isSessionStartEvent(event) {
                     await flowState.markReplayFinished()
                 }
@@ -858,7 +1008,7 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
                 )
                 do {
                     let message = try await loadMessageIfNeeded(event: event)
-                    await showInAppMessage(message)
+                    await present(message, for: event, receivedAt: receivedAt)
                     if await flowState.isReplayInProgress(), isSessionStartEvent(event) {
                         await flowState.markReplayFinished()
                     }
@@ -977,9 +1127,13 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
             message: "[InApp] Picking in-app message for eventTypes \(event.eventTypes). " +
             "\(messages.count) messages available: \(messages.map { $0.name })."
         )
+        let ineligibleNow = ineligible
+        let customerIds = ineligibleNow.isEmpty ? [:] : Exponea.shared.trackingManager?.customerIds ?? [:]
+        let now = Date()
         messages = messages.filter {
-            $0.applyDateFilter(date: Date())
+            $0.applyDateFilter(date: now)
             && $0.applyEventFilter(event: event)
+            && (ineligibleNow.isEmpty || !ineligibleNow.contains(contentKey(customerIds: customerIds, messageId: $0.id)))
             && $0.applyFrequencyFilter(
                 displayState: displayStatusStore.status(for: $0),
                 sessionStart: sessionStartDate
@@ -1004,6 +1158,7 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
     }
 
     internal func onEventOccurred(of type: EventType, for event: [DataType], triggerCompletion: TypeBlock<IdentifyTriggerState>? = nil) {
+        let receivedAt = Date()
         enqueueIdentifyFlowWork { [weak self] in
             guard let self else { return }
             switch type {
@@ -1013,13 +1168,21 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
                     message: "[InApp] Session start"
                 )
                 self.sessionStartDate = Date(timeIntervalSince1970: event.latestTimestamp ?? Date().timeIntervalSince1970)
-                await self.startIdentifyCustomerFlow(for: event, triggerCompletion: triggerCompletion)
+                await self.startIdentifyCustomerFlow(
+                    for: event,
+                    receivedAt: receivedAt,
+                    triggerCompletion: triggerCompletion
+                )
             case .sessionEnd, .pushDelivered, .pushOpened:
                 Exponea.logger.log(
                     .verbose,
                     message: "[InApp] Event type - \(type)"
                 )
-                await self.startIdentifyCustomerFlow(for: event, isFetchDisabled: true)
+                await self.startIdentifyCustomerFlow(
+                    for: event,
+                    receivedAt: receivedAt,
+                    isFetchDisabled: true
+                )
             default:
                 Exponea.logger.log(
                     .verbose,
@@ -1027,6 +1190,7 @@ final class InAppMessagesManager: InAppMessagesManagerType, @unchecked Sendable 
                 )
                 await self.startIdentifyCustomerFlow(
                     for: event,
+                    receivedAt: receivedAt,
                     isFromIdentifyCustomer: type == .identifyCustomer,
                     triggerCompletion: triggerCompletion
                 )

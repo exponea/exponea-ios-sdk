@@ -17,6 +17,7 @@ final class ServerRepositorySpec: QuickSpec {
     override func spec() {
         afterEach {
             NetworkStubbing.unstubNetwork()
+            MobileBundleLoader.shared.clear()
         }
         describe("ServerRepository") {
             let configurations = TestConfigParams.configurations
@@ -103,6 +104,81 @@ final class ServerRepositorySpec: QuickSpec {
                                 withResponseData: Data()
                             )
                             guard case .failure = linkIds() else {
+                                return fail("Expected failure")
+                            }
+                        }
+                    }
+
+                    context("when fetching static in-app content blocks") {
+                        func fetchStatic() -> Result<InAppContentBlocksDataResponse>? {
+                            var fetchResult: Result<InAppContentBlocksDataResponse>?
+                            waitUntil(timeout: .seconds(5)) { done in
+                                ServerRepository(configuration: configuration).getInAppContentBlocks { result in
+                                    fetchResult = result
+                                    done()
+                                }
+                            }
+                            return fetchResult
+                        }
+
+                        it("should GET the iOS bundle and decode in_app_content_blocks") {
+                            var request: URLRequest?
+                            NetworkStubbing.stubNetwork(
+                                forIntegrationType: configuration.integrationConfig.type,
+                                withStatusCode: 200,
+                                withResponseData: try? JSONSerialization.data(
+                                    withJSONObject: ["success": true, "in_app_content_blocks": []]
+                                ),
+                                withRequestHook: { request = $0 }
+                            )
+                            guard case let .success(response) = fetchStatic() else {
+                                return fail("Expected success")
+                            }
+                            expect(response.success).to(beTrue())
+                            expect(response.data).to(beEmpty())
+                            expect(request?.httpMethod).to(equal("GET"))
+                            expect(request?.url?.path).to(endWith("/bundle-ios.json"))
+                        }
+
+                        it("should request the bundle with compatibility=3") {
+                            var request: URLRequest?
+                            NetworkStubbing.stubNetwork(
+                                forIntegrationType: configuration.integrationConfig.type,
+                                withStatusCode: 200,
+                                withResponseData: try? JSONSerialization.data(
+                                    withJSONObject: ["success": true, "in_app_content_blocks": []]
+                                ),
+                                withRequestHook: { request = $0 }
+                            )
+                            _ = fetchStatic()
+                            expect(request?.url?.query).to(equal("compatibility=3"))
+                        }
+
+                        it("should complete on the main thread") {
+                            NetworkStubbing.stubNetwork(
+                                forIntegrationType: configuration.integrationConfig.type,
+                                withStatusCode: 200,
+                                withResponseData: try? JSONSerialization.data(
+                                    withJSONObject: ["success": true, "in_app_content_blocks": []]
+                                )
+                            )
+                            var onMainThread = false
+                            waitUntil(timeout: .seconds(5)) { done in
+                                ServerRepository(configuration: configuration).getInAppContentBlocks { _ in
+                                    onMainThread = Thread.isMainThread
+                                    done()
+                                }
+                            }
+                            expect(onMainThread).to(beTrue())
+                        }
+
+                        it("should fail on a server error") {
+                            NetworkStubbing.stubNetwork(
+                                forIntegrationType: configuration.integrationConfig.type,
+                                withStatusCode: 500,
+                                withResponseData: Data()
+                            )
+                            guard case .failure = fetchStatic() else {
                                 return fail("Expected failure")
                             }
                         }

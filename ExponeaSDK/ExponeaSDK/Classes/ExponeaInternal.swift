@@ -743,6 +743,7 @@ public extension ExponeaInternal {
         telemetryManager?.clear(appGroup)
         clearAllDependencies()
         FileCache.shared.clear()
+        MobileBundleLoader.shared.clear()
     }
 
     func clearLocalCustomerData(appGroup: String) {
@@ -773,6 +774,7 @@ public extension ExponeaInternal {
         
         clearAllDependencies()
         FileCache.shared.clear()
+        MobileBundleLoader.shared.clear()
     }
     
     /// Clears JWT token from Keychain. Used when SDK is not initialized but we need to clear local data.

@@ -53,6 +53,13 @@ final class MockRepository: RepositoryType {
     /// delayed) completion is scheduled. Lets tests deterministically synchronize with "the mocked
     /// fetch has started" instead of racing a fixed sleep against the async identify flow.
     var onFetchInAppMessagesStarted: (() -> Void)?
+    /// Content per message id; ids not listed get `fetchInAppMessageContentResult`.
+    var fetchInAppMessageContentResults: [String: Result<InAppMessage?>] = [:]
+    var fetchInAppMessageContentResult: Result<InAppMessage?> = Result.failure(RepositoryError.connectionError)
+    /// Seconds before `fetchInAppMessageContent` completes on the main queue.
+    var fetchInAppMessageContentDelay: TimeInterval = 0
+    /// Message ids passed to `fetchInAppMessageContent`, in call order.
+    @Atomic var fetchInAppMessageContentRequests: [String] = []
     var fetchAppInboxResult: Result<AppInboxResponse> = Result.failure(RepositoryError.connectionError)
     var fetchAppInboxAction: ((_ syncToken: String?, _ completion: @escaping (Result<AppInboxResponse>) -> Void) -> Void)?
     var fetchInAppContentBlocksPlaceholdersResult: Result<InAppContentBlocksDataResponse> = Result.failure(RepositoryError.connectionError)
@@ -114,6 +121,18 @@ final class MockRepository: RepositoryType {
                 completion(result)
             }
         } else {
+            completion(result)
+        }
+    }
+
+    func fetchInAppMessageContent(
+        id: String,
+        for customerIds: [String: String],
+        completion: @escaping (Result<InAppMessage?>) -> Void
+    ) {
+        _fetchInAppMessageContentRequests.changeValue { $0.append(id) }
+        let result = fetchInAppMessageContentResults[id] ?? fetchInAppMessageContentResult
+        DispatchQueue.main.asyncAfter(deadline: .now() + fetchInAppMessageContentDelay) {
             completion(result)
         }
     }

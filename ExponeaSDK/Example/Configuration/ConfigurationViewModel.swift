@@ -113,6 +113,7 @@ struct AuthFormData {
     var registeredId: String = ""
     var baseUrl: String = ""
     var applicationId: String = ""
+    var inAppMessagesOfflineEnabled: Bool = false
 
     var hasSavedForm: Bool {
         !projectToken.isEmpty || !streamId.isEmpty || !baseUrl.isEmpty
@@ -135,6 +136,7 @@ enum AuthPreferences {
         static let registeredId = "registered_id"
         static let baseUrl = "base_url"
         static let applicationId = "application_id"
+        static let inAppMessagesOffline = "inapp_messages_offline"
     }
 
     static func load() -> AuthFormData {
@@ -149,7 +151,8 @@ enum AuthPreferences {
             jwtKeyId: defaults.string(forKey: Key.jwtKeyId) ?? "",
             registeredId: defaults.string(forKey: Key.registeredId) ?? "",
             baseUrl: defaults.string(forKey: Key.baseUrl) ?? "",
-            applicationId: defaults.string(forKey: Key.applicationId) ?? ""
+            applicationId: defaults.string(forKey: Key.applicationId) ?? "",
+            inAppMessagesOfflineEnabled: defaults.bool(forKey: Key.inAppMessagesOffline)
         )
     }
 
@@ -162,7 +165,8 @@ enum AuthPreferences {
         jwtKeyId: String,
         registeredId: String,
         baseUrl: String,
-        applicationId: String
+        applicationId: String,
+        inAppMessagesOfflineEnabled: Bool
     ) {
         let defaults = UserDefaults.standard
         defaults.set(mode.preferenceValue, forKey: Key.mode)
@@ -175,13 +179,14 @@ enum AuthPreferences {
         defaults.set(registeredId, forKey: Key.registeredId)
         defaults.set(baseUrl, forKey: Key.baseUrl)
         defaults.set(applicationId, forKey: Key.applicationId)
+        defaults.set(inAppMessagesOfflineEnabled, forKey: Key.inAppMessagesOffline)
     }
 
     static func clear() {
         let defaults = UserDefaults.standard
         [
             Key.mode, Key.project, Key.auth, Key.advancedAuth, Key.streamId, Key.jwtKeyId, Key.jwtSecret,
-            Key.registeredId, Key.baseUrl, Key.applicationId
+            Key.registeredId, Key.baseUrl, Key.applicationId, Key.inAppMessagesOffline
         ].forEach { defaults.removeObject(forKey: $0) }
     }
 }
@@ -278,6 +283,7 @@ enum AuthFormPrefill {
         viewModel.baseUrl = pick(saved: saved.baseUrl, env: env.baseUrl, default: "https://api.exponea.com")
         viewModel.registeredId = pick(saved: saved.registeredId, env: env.customerId)
         viewModel.applicationId = pick(saved: saved.applicationId, env: "")
+        viewModel.inAppMessagesOfflineEnabled = saved.inAppMessagesOfflineEnabled
     }
 }
 
@@ -318,6 +324,7 @@ final class ConfigurationViewModel: ObservableObject {
     @Published var baseUrl: String      = "https://api.exponea.com"
     @Published var registeredId: String = ""
     @Published var applicationId: String = ""
+    @Published var inAppMessagesOfflineEnabled = false
 
     // MARK: - State
 
@@ -437,7 +444,8 @@ final class ConfigurationViewModel: ObservableObject {
             applicationID: trimmedApplicationId,
             advancedAuthKey: trimmed(advancedAuthKey),
             streamJwtKeyId: request.jwtKeyId,
-            streamJwtSecret: request.jwtSecret
+            streamJwtSecret: request.jwtSecret,
+            inAppMessagesOfflineEnabled: inAppMessagesOfflineEnabled
         )
         if !ExponeaService.isConfigured {
             InAppLogStore.shared.append(
@@ -455,7 +463,8 @@ final class ConfigurationViewModel: ObservableObject {
             jwtKeyId: request.jwtKeyId,
             registeredId: trimmedRegisteredId,
             baseUrl: trimmedBaseUrl,
-            applicationId: trimmedApplicationId
+            applicationId: trimmedApplicationId,
+            inAppMessagesOfflineEnabled: inAppMessagesOfflineEnabled
         )
         isLoading = false
     }

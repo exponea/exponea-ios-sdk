@@ -37,7 +37,8 @@ protocol ExponeaServicing {
         applicationID: String?,
         advancedAuthKey: String,
         streamJwtKeyId: String,
-        streamJwtSecret: String
+        streamJwtSecret: String,
+        inAppMessagesOfflineEnabled: Bool
     )
 
     func identifyCustomer(
@@ -94,7 +95,8 @@ final class LiveExponeaService: ExponeaServicing {
         applicationID: String?,
         advancedAuthKey: String,
         streamJwtKeyId: String = "",
-        streamJwtSecret: String = ""
+        streamJwtSecret: String = "",
+        inAppMessagesOfflineEnabled: Bool = false
     ) {
         let trimmedRegisteredId = registeredCustomerId?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -127,6 +129,10 @@ final class LiveExponeaService: ExponeaServicing {
         // Mint the Stream JWT and identify only after SDK init completes. The SDK keeps one such callback;
         // its returned instance is only for chaining.
         _ = Exponea.shared.onInitSucceeded { [customerIds] in
+            if inAppMessagesOfflineEnabled {
+                // configure(with:) takes no push delegate, so it is set once the SDK is ready.
+                Exponea.shared.pushNotificationsDelegate = ExampleListeners.pushDelegate
+            }
             self.applyStreamJwtAfterInit(customerIds: customerIds)
         }
 
@@ -138,6 +144,18 @@ final class LiveExponeaService: ExponeaServicing {
         #if !targetEnvironment(simulator)
         Exponea.shared.checkPushSetup = true
         #endif
+
+        if inAppMessagesOfflineEnabled {
+            // The flag exists only on Configuration, so this path skips the debug push self-check.
+            configureWithOfflineInAppMessages(
+                integration: integration,
+                advancedAuthEnabled: advancedAuthForSdk,
+                applicationID: applicationID
+            )
+            Exponea.shared.flushingMode = .immediate
+            ensureConfigurationSnapshot(applicationID: applicationID)
+            return
+        }
 
         Exponea.shared.configure(
             integration,
@@ -155,6 +173,29 @@ final class LiveExponeaService: ExponeaServicing {
 
         Exponea.shared.flushingMode = .immediate
         ensureConfigurationSnapshot(applicationID: applicationID)
+    }
+
+    private func configureWithOfflineInAppMessages(
+        integration: any IntegrationType,
+        advancedAuthEnabled: Bool?,
+        applicationID: String?
+    ) {
+        do {
+            let configuration = try Configuration(
+                integrationConfig: integration,
+                appGroup: ExampleConstants.appGroup,
+                defaultProperties: ExampleConstants.demoDefaultProperties,
+                inAppContentBlocksPlaceholders: ContentBlocksConstants.autoloadPlaceholders,
+                automaticPushNotificationTracking: false,
+                tokenTrackFrequency: .onTokenChange,
+                advancedAuthEnabled: advancedAuthEnabled,
+                applicationID: applicationID.flatMap { $0.isEmpty ? nil : $0 },
+                inAppMessagesOfflineEnabled: true
+            )
+            Exponea.shared.configure(with: configuration)
+        } catch {
+            InAppLogStore.shared.append(level: .error, message: "Configuration failed: \(error.localizedDescription)")
+        }
     }
 
     private func applyStreamJwtAfterInit(customerIds: [String: String]) {
@@ -347,7 +388,8 @@ enum ExponeaService {
         applicationID: String?,
         advancedAuthKey: String,
         streamJwtKeyId: String = "",
-        streamJwtSecret: String = ""
+        streamJwtSecret: String = "",
+        inAppMessagesOfflineEnabled: Bool = false
     ) {
         service.configure(
             integration: integration,
@@ -355,7 +397,8 @@ enum ExponeaService {
             applicationID: applicationID,
             advancedAuthKey: advancedAuthKey,
             streamJwtKeyId: streamJwtKeyId,
-            streamJwtSecret: streamJwtSecret
+            streamJwtSecret: streamJwtSecret,
+            inAppMessagesOfflineEnabled: inAppMessagesOfflineEnabled
         )
     }
 

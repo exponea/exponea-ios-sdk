@@ -35,7 +35,7 @@ extension ServerRepository: FetchRepository {
     ) {
         do {
             let project = configuration.mainProject
-            
+
             switch project.type {
             case .project:
                 let parameters = RecommendationRequest(options: options)
@@ -123,23 +123,111 @@ extension ServerRepository: FetchRepository {
         startRequest()
     }
 
-    func fetchInAppMessages(
+    private func requestInAppMessages(
         for customerIds: [String: String],
+        messageIds: [String]? = nil,
         completion: @escaping (Result<InAppMessagesResponse>) -> Void
     ) {
-        let router = makeRouter(for: .inAppMessages, project: configuration.mainProject)
+        let router = makeRouter(
+            for: .inAppMessages,
+            project: configuration.mainProject
+        )
         var executeRequest: ((@escaping (Bool) -> Void) -> Void)?
-        let (handler, startRequest) = router.handler(withRetry: { setRequestHadJwt in executeRequest?(setRequestHadJwt) }, completion: completion)
+        let (handler, startRequest) = router.handler(
+            withRetry: { setRequestHadJwt in
+                executeRequest?(setRequestHadJwt)
+            },
+            completion: completion)
         executeRequest = { setRequestHadJwt in
             do {
-                let request = try router.prepareRequest(parameters: InAppMessagesRequest(), customerIds: customerIds)
+                var request = try router.prepareRequest(
+                    parameters: InAppMessagesRequest(messageIds: messageIds),
+                    customerIds: customerIds
+                )
+                if messageIds != nil {
+                    // Idle timeout, not a total limit: content later than the 10 s display window is never shown,
+                    // and the running load blocks other picks.
+                    request.timeoutInterval = 10
+                }
                 setRequestHadJwt(request.value(forHTTPHeaderField: Constants.Repository.headerAuthorization) != nil)
-                self.session.dataTask(with: request, completionHandler: handler).resume()
+                self.session.dataTask(
+                    with: request,
+                    completionHandler: handler
+                ).resume()
             } catch {
                 completion(.failure(RepositoryError.unknown(error)))
             }
         }
         startRequest()
+    }
+
+    func fetchInAppMessages(
+        for customerIds: [String: String],
+        completion: @escaping (Result<InAppMessagesResponse>) -> Void
+    ) {
+        if configuration.inAppMessagesOfflineEnabled {
+            Exponea.logger.log(.verbose, message: "[InApp] Fetching in-app messages with content (catalog disabled)")
+            requestInAppMessages(for: customerIds, completion: completion)
+            return
+        }
+        MobileBundleLoader.shared.load(
+            router: makeRouter(
+                for: .inAppContentBlocks,
+                project: configuration.mainProject
+            ),
+            session: session
+        ) { [weak self] result, statusCode in
+            let reason: String
+            switch result {
+            case .failure:
+                reason = statusCode.map { "bundle code=\($0)" } ?? "bundle network error"
+            case .success(let data):
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .secondsSince1970
+                do {
+                    let bundle = try decoder.decode(MobileBundleInAppMessages.self, from: data)
+                    if bundle.success == true, var entries = bundle.inAppMessages {
+                        for index in entries.indices {
+                            entries[index].isCatalogEntry = true
+                        }
+                        onMain {
+                            completion(.success(InAppMessagesResponse(success: true, data: entries)))
+                        }
+                        return
+                    }
+                    reason = "bundle without in-app message catalog"
+                } catch {
+                    Exponea.logger.log(.error, message: "[InApp] Unable to decode in-app message catalog: \(error)")
+                    reason = "invalid in-app message catalog"
+                }
+            }
+            Exponea.logger.log(.verbose, message: "[InApp] Fetching in-app messages with content (\(reason))")
+            guard let self else {
+                onMain {
+                    completion(.failure(RepositoryError.connectionError))
+                }
+                return
+            }
+            self.requestInAppMessages(
+                for: customerIds,
+                completion: completion
+            )
+        }
+    }
+
+    func fetchInAppMessageContent(
+        id: String,
+        for customerIds: [String: String],
+        completion: @escaping (Result<InAppMessage?>) -> Void
+    ) {
+        requestInAppMessages(for: customerIds, messageIds: [id]) { result in
+            switch result {
+            case .success(let response):
+                completion(.success(response.data?.first { $0.id == id }))
+            case .failure(let error):
+                completion(.failure(error))
+            }
+        }
     }
 
     func fetchAppInbox(
@@ -205,19 +293,33 @@ extension ServerRepository: FetchRepository {
     func getInAppContentBlocks(
         completion: @escaping TypeBlock<Result<InAppContentBlocksDataResponse>>
     ) {
-        let router = makeRouter(for: .inAppContentBlocks)
-        var executeRequest: ((@escaping (Bool) -> Void) -> Void)?
-        let (handler, startRequest) = router.handler(withRetry: { setRequestHadJwt in executeRequest?(setRequestHadJwt) }, completion: completion)
-        executeRequest = { setRequestHadJwt in
-            do {
-                let request = try router.prepareRequest()
-                setRequestHadJwt(request.value(forHTTPHeaderField: Constants.Repository.headerAuthorization) != nil)
-                self.session.dataTask(with: request, completionHandler: handler).resume()
-            } catch {
-                completion(.failure(RepositoryError.unknown(error)))
+        MobileBundleLoader.shared.load(
+            router: makeRouter(for: .inAppContentBlocks),
+            session: session
+        ) { result, _ in
+            switch result {
+            case .success(let data):
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .secondsSince1970
+                do {
+                    let decoded = try decoder.decode(
+                        InAppContentBlocksDataResponse.self,
+                        from: data
+                    )
+                    onMain {
+                        completion(.success(decoded))
+                    }
+                } catch {
+                    onMain {
+                        completion(.failure(error))
+                    }
+                }
+            case .failure(let error):
+                onMain {
+                    completion(.failure(error))
+                }
             }
         }
-        startRequest()
     }
 
     func personalizedInAppContentBlocks(

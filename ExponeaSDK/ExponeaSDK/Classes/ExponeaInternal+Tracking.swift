@@ -700,6 +700,7 @@ extension ExponeaInternal {
             self?.manualSegmentationManager?.anonymize()
             dependencies.campaignRepository.clear()
             FileCache.shared.clear()
+            MobileBundleLoader.shared.clear()
 
             self?.jwtAuthManager?.clearSync()
             Exponea.logger.log(.verbose, message: "JWT token cleared during anonymization")

@@ -1,4 +1,5 @@
 import XCTest
+import ExponeaSDK
 @testable import Example
 
 /// View models talk to the SDK through `ExponeaService.service`, so these tests swap in `FakeExponeaService`.
@@ -87,5 +88,29 @@ final class ViewModelTests: XCTestCase {
             let last = try XCTUnwrap(viewModel.logs.last)
             XCTAssertTrue(last.hasSuffix("FAILED prefetch: SDK is not configured"), last)
         }
+    }
+
+    func testConfigurePassesInAppMessagesOfflineFlag() async {
+        await withFakeService { fake in
+            ExponeaService.configure(
+                integration: Exponea.ProjectSettings(projectToken: "token", authorization: .none),
+                registeredCustomerId: nil,
+                applicationID: nil,
+                advancedAuthKey: "",
+                inAppMessagesOfflineEnabled: true
+            )
+
+            XCTAssertEqual(fake.lastInAppMessagesOfflineEnabled, true)
+        }
+    }
+
+    func testSavedInAppMessagesOfflineFlagPrefillsToggle() {
+        let viewModel = ConfigurationViewModel()
+        var saved = AuthFormData()
+        saved.inAppMessagesOfflineEnabled = true
+
+        AuthFormPrefill.apply(env: EnvConfig.load(), saved: saved, to: viewModel)
+
+        XCTAssertTrue(viewModel.inAppMessagesOfflineEnabled)
     }
 }

@@ -72,6 +72,7 @@ final class TelemetryUtilitySpec: QuickSpec {
                         "manualSessionAutoClose": "true [default]",
                         "regenerateDeviceIdOnAnonymize": "false [default]",
                         "prewarmInAppContentBlocks": "true [default]",
+                        "inAppMessagesOfflineEnabled": "false [default]",
                         "automaticSessionTracking": "true [default]",
                         "projectMapping": "",
                         "sessionTimeout": "60.0 [default]",
@@ -98,7 +99,8 @@ final class TelemetryUtilitySpec: QuickSpec {
                     flushEventMaxRetries: 123,
                     allowDefaultCustomerProperties: true,
                     advancedAuthEnabled: false,
-                    regenerateDeviceIdOnAnonymize: true
+                    regenerateDeviceIdOnAnonymize: true,
+                    inAppMessagesOfflineEnabled: true
                 )
                 expect(TelemetryUtility.formatConfigurationForTracking(configuration)).to(
                     equal([
@@ -120,6 +122,7 @@ final class TelemetryUtilitySpec: QuickSpec {
                         "manualSessionAutoClose": "true [default]",
                         "regenerateDeviceIdOnAnonymize": "true",
                         "prewarmInAppContentBlocks": "true [default]",
+                        "inAppMessagesOfflineEnabled": "true",
                         "projectMapping": "[REDACTED]",
                         "appInboxDetailImageInset": "56.0 [default]",
                         "defaultProperties": "[REDACTED]"

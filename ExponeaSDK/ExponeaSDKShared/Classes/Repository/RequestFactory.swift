@@ -66,7 +66,7 @@ private extension RequestFactory {
             case .personalizedInAppContentBlocks:
                 return baseUrl + "/webxp/s/\(projectToken)/inappcontentblocks?v=2"
             case .inAppContentBlocks:
-                return baseUrl + "/wxstatic/projects/\(projectToken)/bundle-ios.json?v=2"
+                return baseUrl + "/wxstatic/projects/\(projectToken)/bundle-ios.json?compatibility=3"
             case let .segmentation(cookie):
                 return baseUrl + "/webxp/projects/\(projectToken)/segments?cookie=\(cookie)"
             case let .linkIds(cookie):
@@ -97,7 +97,7 @@ private extension RequestFactory {
             case .personalizedInAppContentBlocks:
                 return baseUrl + "/webxp/streams/\(streamId)/inappcontentblocks?v=2"
             case .inAppContentBlocks:
-                return baseUrl + "/wxstatic/streams/\(streamId)/bundle-ios.json?v=2"
+                return baseUrl + "/wxstatic/streams/\(streamId)/bundle-ios.json?compatibility=3"
             case let .segmentation(cookie):
                 return baseUrl + "/webxp/streams/\(streamId)/segments?cookie=\(cookie)"
             case .linkIds(cookie: let cookie):

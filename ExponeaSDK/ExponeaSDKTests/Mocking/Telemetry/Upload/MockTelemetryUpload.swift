@@ -15,6 +15,8 @@ final class MockTelemetryUpload: SentryTelemetryUpload {
     
     var uploadedEnvelopes: [Any] = []
 
+    var uploadedEventLogs: [EventLog] = []
+
     // settable result for operations
     var result: Bool = true
 
@@ -28,10 +30,12 @@ final class MockTelemetryUpload: SentryTelemetryUpload {
         uploadedCrashLogs.removeAll()
         uploadedSessionRuns.removeAll()
         uploadedEnvelopes.removeAll()
+        uploadedEventLogs.removeAll()
     }
-  
+
     override func upload(eventLog: ExponeaSDKShared.EventLog, completionHandler: @escaping (Bool) -> Void) {
         // Custom events logging disabled - only crash logs and errors are sent to Sentry
+        uploadedEventLogs.append(eventLog)
         completionHandler(true)
     }
 

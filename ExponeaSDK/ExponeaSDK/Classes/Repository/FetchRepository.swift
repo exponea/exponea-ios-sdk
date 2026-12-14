@@ -34,6 +34,12 @@ protocol FetchRepository {
         completion: @escaping (Result<InAppMessagesResponse>) -> Void
     )
 
+    func fetchInAppMessageContent(
+        id: String,
+        for customerIds: [String: String],
+        completion: @escaping (Result<InAppMessage?>) -> Void
+    )
+
     func fetchAppInbox(
         for customerIds: [String: String],
         with syncToken: String?,

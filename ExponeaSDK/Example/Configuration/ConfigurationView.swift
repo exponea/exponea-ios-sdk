@@ -135,6 +135,9 @@ struct ConfigurationView: View {
                 aid: A11yID.auth.applicationId,
                 required: false
             )
+            Toggle("In-app messages offline mode", isOn: $viewModel.inAppMessagesOfflineEnabled)
+                .font(.subheadline)
+                .foregroundColor(BrandColors.brBlack)
         }
     }
 

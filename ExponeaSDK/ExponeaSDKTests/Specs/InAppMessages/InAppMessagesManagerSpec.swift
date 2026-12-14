@@ -924,6 +924,25 @@ class InAppMessagesManagerSpec: QuickSpec {
                 ]))
             }
             
+            it("should track show without presenting for control group") {
+                let control = SampleInAppMessage.getSampleInAppMessage(
+                    payload: nil,
+                    variantName: "Control group",
+                    variantId: -1
+                )
+                cache.saveInAppMessages(inAppMessages: [control])
+                waitUntil(timeout: .seconds(5)) { done in
+                    manager.showInAppMessage(for: [.eventType("session_start")]) { view in
+                        expect(view).to(beNil())
+                        done()
+                    }
+                }
+                expect(presenter.presentedMessages).to(beEmpty())
+                expect(trackingManager.trackedInappEvents).to(equal([
+                    MockTrackingManager.CallData(event: .show, message: control)
+                ]))
+            }
+
             it("should track action event when action button pressed on message") {
                 let inAppDelegate = InAppMessageDelegate(
                     overrideDefaultBehavior: false,

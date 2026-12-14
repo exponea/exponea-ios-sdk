@@ -680,6 +680,98 @@ class ConfigurationSpec: QuickSpec {
                     expect(decoded.prewarmInAppContentBlocks).to(beTrue())
                 }
             }
+
+            context("inAppMessagesOfflineEnabled") {
+                it("should default to false") {
+                    let config = try! Configuration(
+                        projectToken: "project-token",
+                        authorization: Authorization.none,
+                        baseUrl: "baseUrl",
+                        appGroup: appGroup
+                    )
+                    expect(config.inAppMessagesOfflineEnabled).to(beFalse())
+                }
+
+                it("should be set by the project token initializer") {
+                    let config = try! Configuration(
+                        projectToken: "project-token",
+                        authorization: Authorization.none,
+                        baseUrl: "baseUrl",
+                        appGroup: appGroup,
+                        inAppMessagesOfflineEnabled: true
+                    )
+                    expect(config.inAppMessagesOfflineEnabled).to(beTrue())
+                }
+
+                it("should be set by the integration config initializer") {
+                    let config = try! Configuration(
+                        integrationConfig: Exponea.ProjectSettings(
+                            projectToken: "project-token",
+                            authorization: .token("test"),
+                            baseUrl: "https://some.base.url",
+                            projectMapping: nil
+                        ),
+                        appGroup: appGroup,
+                        inAppMessagesOfflineEnabled: true
+                    )
+                    expect(config.inAppMessagesOfflineEnabled).to(beTrue())
+                }
+
+                it("should survive encode and decode") {
+                    let config = try! Configuration(
+                        projectToken: "project-token",
+                        authorization: Authorization.none,
+                        baseUrl: "baseUrl",
+                        appGroup: appGroup,
+                        inAppMessagesOfflineEnabled: true
+                    )
+                    let encoded = try! PropertyListEncoder().encode(config)
+                    let decoded = try! PropertyListDecoder().decode(Configuration.self, from: encoded)
+                    expect(decoded.inAppMessagesOfflineEnabled).to(beTrue())
+                    expect(decoded).to(equal(config))
+                }
+
+                it("should not equal a configuration that differs only in the flag") {
+                    let config = try! Configuration(
+                        projectToken: "project-token",
+                        authorization: Authorization.none,
+                        baseUrl: "baseUrl",
+                        appGroup: appGroup
+                    )
+                    let enabled = try! Configuration(
+                        projectToken: "project-token",
+                        authorization: Authorization.none,
+                        baseUrl: "baseUrl",
+                        appGroup: appGroup,
+                        inAppMessagesOfflineEnabled: true
+                    )
+                    expect(enabled).notTo(equal(config))
+                }
+
+                it("should decode as false when saved without the key") {
+                    let config = try! Configuration(
+                        projectToken: "project-token",
+                        authorization: Authorization.none,
+                        baseUrl: "baseUrl",
+                        appGroup: appGroup,
+                        inAppMessagesOfflineEnabled: true
+                    )
+                    let encoded = try! PropertyListEncoder().encode(config)
+                    var plist = try! PropertyListSerialization.propertyList(
+                        from: encoded,
+                        format: nil
+                    ) as! [String: Any]
+                    expect(plist["inAppMessagesOfflineEnabled"]).notTo(beNil())
+                    plist.removeValue(forKey: "inAppMessagesOfflineEnabled")
+                    let withoutKey = try! PropertyListSerialization.data(
+                        fromPropertyList: plist,
+                        format: .binary,
+                        options: 0
+                    )
+                    let decoded = try! PropertyListDecoder().decode(Configuration.self, from: withoutKey)
+                    expect(decoded.inAppMessagesOfflineEnabled).to(beFalse())
+                }
+            }
         }
     }
 }

@@ -10,6 +10,7 @@ final class FakeExponeaService: ExponeaServicing {
     }
 
     private(set) var recordedCalls: [RecordedCall] = []
+    private(set) var lastInAppMessagesOfflineEnabled: Bool?
 
     var isConfigured: Bool = false
     var configurationSnapshot: ConfigurationSnapshot?
@@ -33,9 +34,11 @@ final class FakeExponeaService: ExponeaServicing {
         applicationID: String?,
         advancedAuthKey: String,
         streamJwtKeyId: String = "",
-        streamJwtSecret: String = ""
+        streamJwtSecret: String = "",
+        inAppMessagesOfflineEnabled: Bool = false
     ) {
         isConfigured = true
+        lastInAppMessagesOfflineEnabled = inAppMessagesOfflineEnabled
         configurationSnapshot = ConfigurationSnapshot(
             tokenTrackFrequencyLabel: "on token change",
             applicationId: applicationID?.isEmpty == false ? applicationID! : "default-application"

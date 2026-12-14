@@ -15,9 +15,9 @@ class InAppMessagesCacheSpec: QuickSpec {
     override func spec() {
         beforeEach {
             IntegrationManager.shared.isStopped = false
-            let documentsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             try? FileManager.default.removeItem(
-                at: documentsDir!.appendingPathComponent(InAppMessagesCache.inAppMessagesFolder, isDirectory: true)
+                at: cachesDir!.appendingPathComponent(InAppMessagesCache.inAppMessagesFolder, isDirectory: true)
             )
         }
 
@@ -46,6 +46,65 @@ class InAppMessagesCacheSpec: QuickSpec {
             it("should keep in-app messages between instances") {
                 InAppMessagesCache().saveInAppMessages(inAppMessages: [SampleInAppMessage.getSampleInAppMessage()])
                 expect(InAppMessagesCache().getInAppMessages()).to(equal([SampleInAppMessage.getSampleInAppMessage()]))
+            }
+        }
+
+        describe("catalog entries") {
+            func catalogEntry(id: String) -> InAppMessage {
+                var entry = SampleInAppMessage.getSampleInAppMessage(id: id)
+                entry.isCatalogEntry = true
+                return entry
+            }
+
+            func fileExists(_ name: String) -> Bool {
+                let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+                let file = caches
+                    .appendingPathComponent(InAppMessagesCache.inAppMessagesFolder, isDirectory: true)
+                    .appendingPathComponent(name)
+                return FileManager.default.fileExists(atPath: file.path)
+            }
+
+            it("should keep the catalog out of the file older SDK versions read") {
+                let cache = InAppMessagesCache()
+                cache.saveInAppMessages(inAppMessages: [SampleInAppMessage.getSampleInAppMessage(id: "full")])
+                cache.saveInAppMessages(inAppMessages: [catalogEntry(id: "m1")])
+
+                expect(fileExists(InAppMessagesCache.inAppMessagesCatalogFileName)).to(beTrue())
+                expect(fileExists(InAppMessagesCache.inAppMessagesFileName)).to(beFalse())
+                let loaded = InAppMessagesCache().getInAppMessages()
+                expect(loaded.map(\.id)).to(equal(["m1"]))
+                expect(loaded.first?.isCatalogEntry).to(beTrue())
+                expect(cache.getInAppMessagesTimestamp()).to(beGreaterThan(0))
+            }
+
+            it("should read the full messages an older SDK wrote after the catalog") {
+                let cache = InAppMessagesCache()
+                cache.saveInAppMessages(inAppMessages: [catalogEntry(id: "m1")])
+                let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+                let folder = caches.appendingPathComponent(InAppMessagesCache.inAppMessagesFolder, isDirectory: true)
+                let catalogFile = folder.appendingPathComponent(InAppMessagesCache.inAppMessagesCatalogFileName)
+                try FileManager.default.setAttributes(
+                    [.modificationDate: Date().addingTimeInterval(-60)],
+                    ofItemAtPath: catalogFile.path
+                )
+                // An older SDK writes only the full file.
+                let full = try JSONEncoder().encode([SampleInAppMessage.getSampleInAppMessage(id: "full")])
+                try full.write(to: folder.appendingPathComponent(InAppMessagesCache.inAppMessagesFileName))
+
+                let loaded = cache.getInAppMessages()
+                expect(loaded.map(\.id)).to(equal(["full"]))
+                expect(loaded.first?.isCatalogEntry).to(beFalse())
+            }
+
+            it("should drop the catalog when full messages are saved") {
+                let cache = InAppMessagesCache()
+                cache.saveInAppMessages(inAppMessages: [catalogEntry(id: "m1")])
+                cache.saveInAppMessages(inAppMessages: [SampleInAppMessage.getSampleInAppMessage(id: "full")])
+
+                expect(fileExists(InAppMessagesCache.inAppMessagesCatalogFileName)).to(beFalse())
+                let loaded = cache.getInAppMessages()
+                expect(loaded.map(\.id)).to(equal(["full"]))
+                expect(loaded.first?.isCatalogEntry).to(beFalse())
             }
         }
 

@@ -20,6 +20,7 @@ protocol InAppMessagesManagerType {
     func applicationDidEnterBackground()
     func startIdentifyCustomerFlow(
         for event: [DataType],
+        receivedAt: Date,
         isFromIdentifyCustomer: Bool,
         isFetchDisabled: Bool,
         isAnonymized: Bool,

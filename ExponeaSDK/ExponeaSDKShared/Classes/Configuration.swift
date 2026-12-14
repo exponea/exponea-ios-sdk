@@ -135,6 +135,11 @@ public struct Configuration: Codable, Equatable {
     /// `configure` can still keep one spare web view ready.
     public internal(set) var prewarmInAppContentBlocks: Bool = true
 
+    /// When `true`, in-app messages are always fetched with their content and stored, so they can be
+    /// shown without a network connection. When `false` (default), the SDK loads the message catalog
+    /// first and fetches each message's content only when it is about to be shown.
+    public internal(set) var inAppMessagesOfflineEnabled: Bool = false
+
     enum CodingKeys: String, CodingKey {
         case projectMapping
         case projectToken
@@ -156,6 +161,7 @@ public struct Configuration: Codable, Equatable {
         case streamId
         case regenerateDeviceIdOnAnonymize
         case prewarmInAppContentBlocks
+        case inAppMessagesOfflineEnabled
     }
 
     /// Creates the configuration object with the provided properties.
@@ -181,7 +187,8 @@ public struct Configuration: Codable, Equatable {
         manualSessionAutoClose: Bool? = nil,
         applicationID: String? = nil,
         regenerateDeviceIdOnAnonymize: Bool? = nil,
-        prewarmInAppContentBlocks: Bool? = nil
+        prewarmInAppContentBlocks: Bool? = nil,
+        inAppMessagesOfflineEnabled: Bool? = nil
     ) throws {
         self.projectToken = projectToken
         self.projectMapping = projectMapping
@@ -195,6 +202,7 @@ public struct Configuration: Codable, Equatable {
         self.manualSessionAutoClose = manualSessionAutoClose ?? true
         self.regenerateDeviceIdOnAnonymize = regenerateDeviceIdOnAnonymize ?? false
         self.prewarmInAppContentBlocks = prewarmInAppContentBlocks ?? true
+        self.inAppMessagesOfflineEnabled = inAppMessagesOfflineEnabled ?? false
         if let applicationID, !applicationID.isEmpty {
             self.applicationID = applicationID
         }
@@ -239,7 +247,8 @@ public struct Configuration: Codable, Equatable {
         manualSessionAutoClose: Bool? = nil,
         applicationID: String? = nil,
         regenerateDeviceIdOnAnonymize: Bool? = nil,
-        prewarmInAppContentBlocks: Bool? = nil
+        prewarmInAppContentBlocks: Bool? = nil,
+        inAppMessagesOfflineEnabled: Bool? = nil
     ) throws {
         self.integrationConfig = integrationConfig
         self.appGroup = appGroup
@@ -251,6 +260,7 @@ public struct Configuration: Codable, Equatable {
         self.manualSessionAutoClose = manualSessionAutoClose ?? true
         self.regenerateDeviceIdOnAnonymize = regenerateDeviceIdOnAnonymize ?? false
         self.prewarmInAppContentBlocks = prewarmInAppContentBlocks ?? true
+        self.inAppMessagesOfflineEnabled = inAppMessagesOfflineEnabled ?? false
         if let applicationID, !applicationID.isEmpty {
             self.applicationID = applicationID
         }
@@ -448,6 +458,9 @@ public struct Configuration: Codable, Equatable {
             self.prewarmInAppContentBlocks = true
         }
 
+        self.inAppMessagesOfflineEnabled = try container.decodeIfPresent(
+            Bool.self, forKey: .inAppMessagesOfflineEnabled) ?? false
+
         // Advanced auth provider - only for Project mode (Stream uses JWT instead)
         if case .project = self.integrationConfig.type, self.advancedAuthEnabled {
             self.customAuthProvider = try loadCustomAuthProvider()
@@ -486,6 +499,7 @@ public struct Configuration: Codable, Equatable {
         try container.encode(applicationID, forKey: .applicationID)
         try container.encode(regenerateDeviceIdOnAnonymize, forKey: .regenerateDeviceIdOnAnonymize)
         try container.encode(prewarmInAppContentBlocks, forKey: .prewarmInAppContentBlocks)
+        try container.encode(inAppMessagesOfflineEnabled, forKey: .inAppMessagesOfflineEnabled)
     }
 
     public static func == (lhs: Configuration, rhs: Configuration) -> Bool {
@@ -522,7 +536,8 @@ public struct Configuration: Codable, Equatable {
             lhs.advancedAuthEnabled == rhs.advancedAuthEnabled &&
             lhs.applicationID == rhs.applicationID &&
             lhs.regenerateDeviceIdOnAnonymize == rhs.regenerateDeviceIdOnAnonymize &&
-            lhs.prewarmInAppContentBlocks == rhs.prewarmInAppContentBlocks
+            lhs.prewarmInAppContentBlocks == rhs.prewarmInAppContentBlocks &&
+            lhs.inAppMessagesOfflineEnabled == rhs.inAppMessagesOfflineEnabled
     }
 }
 
@@ -637,6 +652,7 @@ extension Configuration: CustomStringConvertible {
         Application ID: \(applicationID)
         Regenerate Device ID On Anonymize: \(regenerateDeviceIdOnAnonymize)
         Prewarm In-app Content Blocks: \(prewarmInAppContentBlocks)
+        In-app Messages Offline Enabled: \(inAppMessagesOfflineEnabled)
         """
 
         return text

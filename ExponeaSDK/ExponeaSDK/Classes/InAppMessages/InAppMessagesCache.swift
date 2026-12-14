@@ -11,6 +11,8 @@ import UIKit
 final class InAppMessagesCache: InAppMessagesCacheType {
     static let inAppMessagesFolder = "exponeasdk_in_app_messages"
     static let inAppMessagesFileName = "in-app-messages.json"
+    /// Older SDK versions read only `inAppMessagesFileName` and would treat payload-less catalog entries as control group.
+    static let inAppMessagesCatalogFileName = "in-app-messages-catalog.json"
     private static let imageResourceType = "image"
     // we should use our own instance of filemanager, host app can implement delegate on default one
     private let fileManager: FileManager = FileManager()
@@ -44,47 +46,66 @@ final class InAppMessagesCache: InAppMessagesCacheType {
                 Exponea.logger.log(.warning, message: "Unable to serialize in-app messages data.")
                 return
         }
+        let isCatalog = !inAppMessages.isEmpty && inAppMessages.allSatisfy(\.isCatalogEntry)
+        let fileName = isCatalog ? Self.inAppMessagesCatalogFileName : Self.inAppMessagesFileName
+        let otherFileName = isCatalog ? Self.inAppMessagesFileName : Self.inAppMessagesCatalogFileName
         do {
             try jsonString.write(
-                to: directory.appendingPathComponent(InAppMessagesCache.inAppMessagesFileName),
+                to: directory.appendingPathComponent(fileName),
                 atomically: true,
                 encoding: .utf8
             )
+            try? fileManager.removeItem(at: directory.appendingPathComponent(otherFileName))
         } catch {
             Exponea.logger.log(.warning, message: "Saving in-app messages to file failed.")
         }
     }
 
     func deleteAllMessages() {
-        guard let directory = getCacheDirectoryURL()?.appendingPathComponent(InAppMessagesCache.inAppMessagesFileName) else {
+        guard let directory = getCacheDirectoryURL() else {
                 Exponea.logger.log(.warning, message: "Unable to serialize in-app messages data.")
                 return
         }
-        try? fileManager.removeItem(at: directory)
+        try? fileManager.removeItem(at: directory.appendingPathComponent(Self.inAppMessagesFileName))
+        try? fileManager.removeItem(at: directory.appendingPathComponent(Self.inAppMessagesCatalogFileName))
+    }
+
+    /// The file written last. Saving one file removes the other, but an older SDK after a downgrade writes
+    /// only the full file and leaves the catalog behind.
+    private func messagesFileURL() -> (url: URL, isCatalog: Bool)? {
+        guard let directory = getCacheDirectoryURL() else { return nil }
+        let catalog = directory.appendingPathComponent(Self.inAppMessagesCatalogFileName)
+        let full = directory.appendingPathComponent(Self.inAppMessagesFileName)
+        guard let catalogDate = modificationDate(of: catalog) else { return (full, false) }
+        if let fullDate = modificationDate(of: full), fullDate > catalogDate {
+            return (full, false)
+        }
+        return (catalog, true)
+    }
+
+    private func modificationDate(of url: URL) -> Date? {
+        (try? fileManager.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
     func getInAppMessages() -> [InAppMessage] {
-        if let directory = getCacheDirectoryURL(),
-           let data = try? Data(contentsOf: directory.appendingPathComponent(InAppMessagesCache.inAppMessagesFileName)) {
-            do {
-                return try JSONDecoder().decode([InAppMessage].self, from: data)
-            } catch {
-                return []
+        guard let file = messagesFileURL(),
+              let data = try? Data(contentsOf: file.url),
+              var messages = try? JSONDecoder().decode([InAppMessage].self, from: data) else {
+            return []
+        }
+        if file.isCatalog {
+            for index in messages.indices {
+                messages[index].isCatalogEntry = true
             }
         }
-        return []
+        return messages
     }
 
     func getInAppMessagesTimestamp() -> TimeInterval {
-        guard let directory = getCacheDirectoryURL(),
-              let attributes = try? fileManager.attributesOfItem(
-                atPath: directory.appendingPathComponent(InAppMessagesCache.inAppMessagesFileName).path
-              ),
-              let modificationDate = attributes[FileAttributeKey.modificationDate] as? Date
-        else {
+        guard let file = messagesFileURL(), let date = modificationDate(of: file.url) else {
             return 0
         }
-        return modificationDate.timeIntervalSince1970
+        return date.timeIntervalSince1970
     }
 
     func deleteImages(except: [String]) {
