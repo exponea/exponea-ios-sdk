@@ -80,6 +80,9 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
     private var contentReadyFlag: Bool?
     private var assignedMessage: InAppContentBlockResponse?
     private var didReportMessageShown = false
+    /// Changes whenever the content is replaced or cleared, so a reveal animation started for
+    /// earlier content doesn't attach it once it finishes.
+    private var contentVersion = 0
     // The stop epoch of the content being rendered; heights from an earlier epoch belong to content shown before a stop.
     private var renderEpoch = IntegrationManager.shared.stopEpoch
 
@@ -113,7 +116,9 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
         let calculator = InAppContentBlocksManager.manager.preparedStaticHeightCalculator()
         isCalculatorCreated = true
         calculator.heightUpdate = { [weak self, padding = calculator.defaultPadding] height in
-            guard let self else { return }
+            // The calculator can still measure content that has since gone away, for example
+            // after a DOM change or when it reloads after its web content process was terminated.
+            guard let self, !self.html.isEmpty else { return }
             guard height.height > 0 else {
                 self.notifyContentReadyState(true)
                 self.reportMessageShownIfNeeded()
@@ -126,6 +131,7 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
             let usableData = CalculatorData(height: usableHeight, placeholderId: height.placeholderId)
             // The display web view is created lazily, so check it on main.
             onMain {
+                guard !self.html.isEmpty else { return }
                 // A render started before a stop must not expand the collapsed block, even after configure.
                 guard self.renderEpoch == IntegrationManager.shared.stopEpoch else { return }
                 if self.webview.superview != nil {
@@ -137,7 +143,7 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
                     self.reportMessageShownIfNeeded()
                     return
                 }
-                self.replacePlaceholder(inputView: self, loadedInAppContentBlocksView: self.webview, height: usableHeight) {
+                self.replacePlaceholder(height: usableHeight) {
                     self.heightCompletion?(Int(usableHeight))
                     self.reportPublicHeight(usableData)
                     self.prepareContentReadyState(true)
@@ -177,8 +183,14 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
 
     // MARK: - Test-support accessors
 
-    func loadContentForTest(html: String) {
-        loadContent(html: html, message: nil)
+    func loadContentForTest(html: String, message: InAppContentBlockResponse? = nil) {
+        loadContent(html: html, message: message)
+    }
+
+    /// Sets the content as if it had loaded, without measuring it.
+    func setContentForTest(html: String) {
+        contentVersion += 1
+        self.html = html
     }
 
     var hasCreatedWebViews: Bool {
@@ -198,9 +210,9 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
             return
         }
         guard !placeholder.isEmpty else {
-            replacePlaceholder(inputView: self, loadedInAppContentBlocksView: .init(frame: .zero), height: 0) {
-                self.prepareContentReadyState(false)
-                self.behaviourCallback.onNoMessageFound(placeholderId: self.placeholder)
+            // Asynchronous, so the callbacks run after `init` or `load()` returns, once the app has set them.
+            DispatchQueue.main.async { [weak self] in
+                self?.clearContent(ready: false)
             }
             return
         }
@@ -244,18 +256,16 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
         guard !html.isEmpty else {
             if skipNativeRendering {
                 onMain {
+                    self.resetContentState()
                     self.notifyContentReadyState(true)
                     self.behaviourCallback.onNoMessageFound(placeholderId: self.placeholder)
                 }
             } else {
-                replacePlaceholder(inputView: self, loadedInAppContentBlocksView: .init(frame: .zero), height: 0) {
-                    self.reportPublicHeightCollapsedIfNeeded()
-                    self.prepareContentReadyState(true)
-                    self.behaviourCallback.onNoMessageFound(placeholderId: self.placeholder)
-                }
+                clearContent(ready: true)
             }
             return
         }
+        contentVersion += 1
         self.html = html
         if renderEpoch != IntegrationManager.shared.stopEpoch {
             // The last stop used up this view's stop callback; the content shown now needs one for the next stop.
@@ -278,53 +288,84 @@ public final class StaticInAppContentBlockView: UIView, WKNavigationDelegate {
         }
     }
 
-    private func replacePlaceholder(
-        inputView: UIView,
-        loadedInAppContentBlocksView: UIView,
-        height: CGFloat,
-        onCompletion: @escaping EmptyBlock
-    ) {
+    private func resetContentState() {
+        contentVersion += 1
+        html = ""
+        assignedMessage = nil
+        didReportMessageShown = false
+    }
+
+    /// Shows no content: removes the display web view, collapses the view to zero height and
+    /// notifies the callbacks. Content that is still being measured or revealed is dropped.
+    /// The superview is laid out before `contentReadyCompletion` runs, so the callback reads the collapsed frame.
+    private func clearContent(ready: Bool) {
         onMain {
+            self.resetContentState()
+            if self.isWebviewCreated {
+                self.webview.stopLoading()
+                self.webview.removeFromSuperview()
+                // Unloads the removed page, so the web view doesn't keep it in memory.
+                self.webview.loadHTMLString("", baseURL: nil)
+            }
+            self.height?.isActive = false
+            self.height = self.heightAnchor.constraint(equalToConstant: 0)
+            self.height?.isActive = true
+            if self.hasReportedPublicHeight {
+                self.heightCompletion?(0)
+            }
+            self.reportPublicHeightCollapsedIfNeeded()
+            self.contentReadyFlag = nil
+            if let superview = self.superview {
+                superview.setNeedsLayout()
+                superview.layoutIfNeeded()
+            }
+            self.notifyContentReadyState(ready)
+            self.behaviourCallback.onNoMessageFound(placeholderId: self.placeholder)
+        }
+    }
+
+    /// Fades in the display web view and pins it to this view. A reveal for content that was replaced
+    /// or cleared before the animation finished is dropped.
+    private func replacePlaceholder(height: CGFloat, onCompletion: @escaping EmptyBlock) {
+        let contentVersion = self.contentVersion
+        onMain {
+            let webview = self.webview
             let epoch = IntegrationManager.shared.stopEpoch
             let duration: TimeInterval = 0.3
-            loadedInAppContentBlocksView.alpha = 0
+            webview.alpha = 0
             UIView.animate(withDuration: duration) {
-                loadedInAppContentBlocksView.alpha = 0
+                webview.alpha = 0
             } completion: { [weak self] isDone in
                 guard let self else {
                     onCompletion()
                     return
                 }
+                guard isDone && self.contentVersion == contentVersion else { return }
                 // Stop may have collapsed the block while this animation ran. Skipping onCompletion is intended
-                // here: it would report the new height. Collapsing to 0 expands nothing, so it still completes.
-                guard height == 0 || epoch == IntegrationManager.shared.stopEpoch else { return }
-                if isDone {
-                    loadedInAppContentBlocksView.constraints.forEach { cons in
-                        self.removeConstraint(cons)
-                    }
-                    loadedInAppContentBlocksView.removeFromSuperview()
-                    inputView.addSubview(loadedInAppContentBlocksView)
-                    loadedInAppContentBlocksView.topAnchor.constraint(equalTo: inputView.topAnchor).isActive = true
-                    loadedInAppContentBlocksView.leadingAnchor.constraint(equalTo: inputView.leadingAnchor).isActive = true
-                    loadedInAppContentBlocksView.trailingAnchor.constraint(equalTo: inputView.trailingAnchor).isActive = true
-                    if self.height != nil {
-                        self.height?.constant = height
-                    } else {
-                        self.height = loadedInAppContentBlocksView.heightAnchor.constraint(equalToConstant: height)
-                        self.height?.isActive = true
-                    }
-                    loadedInAppContentBlocksView.bottomAnchor.constraint(equalTo: inputView.bottomAnchor).isActive = true
-                    loadedInAppContentBlocksView.sizeToFit()
-                    loadedInAppContentBlocksView.layoutIfNeeded()
-                    UIView.animate(withDuration: duration) {
-                        loadedInAppContentBlocksView.alpha = 1
-                    }
-                    // No content so far: don't create a WKWebView just to load nothing.
-                    if self.isWebviewCreated {
-                        self.webview.loadHTMLString(self.html, baseURL: nil)
-                    }
-                    onCompletion()
+                // here: it would report the new height. Empty content is cleared by clearContent, not revealed here.
+                guard epoch == IntegrationManager.shared.stopEpoch else { return }
+                webview.constraints.forEach { cons in
+                    self.removeConstraint(cons)
                 }
+                webview.removeFromSuperview()
+                self.addSubview(webview)
+                webview.topAnchor.constraint(equalTo: self.topAnchor).isActive = true
+                webview.leadingAnchor.constraint(equalTo: self.leadingAnchor).isActive = true
+                webview.trailingAnchor.constraint(equalTo: self.trailingAnchor).isActive = true
+                if self.height != nil {
+                    self.height?.constant = height
+                } else {
+                    self.height = webview.heightAnchor.constraint(equalToConstant: height)
+                    self.height?.isActive = true
+                }
+                webview.bottomAnchor.constraint(equalTo: self.bottomAnchor).isActive = true
+                webview.sizeToFit()
+                webview.layoutIfNeeded()
+                UIView.animate(withDuration: duration) {
+                    webview.alpha = 1
+                }
+                webview.loadHTMLString(self.html, baseURL: nil)
+                onCompletion()
             }
         }
     }

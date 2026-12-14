@@ -85,6 +85,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
                 }
             }
         )
+        view.setContentForTest(html: "<html><body>Content</body></html>")
 
         view.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_1"))
         wait(for: [expectation], timeout: 2)
@@ -279,6 +280,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
 
     func testPublicHeightUpdateSetBeforeCalculatorExistsIsCalled() {
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         let called = expectation(description: "public height update")
         var reported: CalculatorData?
         view.publicHeightUpdate = { data in
@@ -296,6 +298,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
 
     func testPublicHeightUpdateSetAfterCalculatorExistsIsCalled() {
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         let calculator = view.calculator
         let called = expectation(description: "public height update")
         view.publicHeightUpdate = { _ in called.fulfill() }
@@ -306,6 +309,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
 
     func testHeightUpdateOffMainCreatesNoWebViewOffMainAndReportsOnMain() {
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         let called = expectation(description: "public height update")
         var calledOnMain: Bool?
         view.publicHeightUpdate = { _ in
@@ -329,6 +333,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
         UIView.setAnimationsEnabled(false)
         defer { UIView.setAnimationsEnabled(animationsEnabled) }
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         var reported: [CGFloat] = []
         let shown = expectation(description: "content height")
         let collapsed = expectation(description: "collapsed height")
@@ -354,6 +359,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
         UIView.setAnimationsEnabled(false)
         defer { UIView.setAnimationsEnabled(animationsEnabled) }
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         var reported: [CGFloat] = []
         let shown = expectation(description: "content height")
         let collapsed = expectation(description: "collapsed height")
@@ -374,11 +380,200 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
         XCTAssertEqual(reported, [100, 0])
     }
 
+    private func showContent(_ view: StaticInAppContentBlockView, height: CGFloat) {
+        view.loadContentForTest(html: "<html><body>Content</body></html>")
+        view.calculator.heightUpdate?(.init(height: height, placeholderId: "ph_1"))
+        settleContentBlockWebViewWork()
+    }
+
+    func testContentGoingAwayRemovesDisplayWebView() {
+        let animationsEnabled = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(animationsEnabled) }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        showContent(view, height: 120)
+        XCTAssertTrue(view.subviews.contains { $0 is WKWebView })
+
+        var heights: [Int] = []
+        var ready: Bool?
+        var noMessageCount = 0
+        view.heightCompletion = { heights.append($0) }
+        view.contentReadyCompletion = { ready = $0 }
+        view.behaviourCallback = SimpleBehaviourCallback(onNoMessageFoundAction: { _ in noMessageCount += 1 })
+        view.loadContentForTest(html: "")
+        settleContentBlockWebViewWork()
+
+        XCTAssertFalse(view.subviews.contains { $0 is WKWebView })
+        XCTAssertEqual(view.constraints.first { $0.firstAttribute == .height && $0.isActive }?.constant, 0)
+        XCTAssertEqual(heights, [0])
+        XCTAssertEqual(ready, true)
+        XCTAssertEqual(noMessageCount, 1)
+    }
+
+    func testContentReadyCompletionReadsCollapsedFrameWhenContentGoesAway() {
+        let animationsEnabled = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(animationsEnabled) }
+        let container = UIView(frame: .init(x: 0, y: 0, width: 320, height: 400))
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: container.topAnchor),
+            view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: container.trailingAnchor)
+        ])
+        showContent(view, height: 120)
+        container.layoutIfNeeded()
+        XCTAssertEqual(view.frame.height, 100)
+
+        var frameHeights: [CGFloat] = []
+        view.contentReadyCompletion = { _ in frameHeights.append(view.frame.height) }
+        view.loadContentForTest(html: "")
+        settleContentBlockWebViewWork()
+
+        XCTAssertEqual(frameHeights, [0])
+    }
+
+    func testLateHeightUpdateAfterContentWentAwayIsIgnored() {
+        let animationsEnabled = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(animationsEnabled) }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        var heights: [Int] = []
+        var publicHeights: [CGFloat] = []
+        view.heightCompletion = { heights.append($0) }
+        view.publicHeightUpdate = { publicHeights.append($0.height) }
+        showContent(view, height: 120)
+        view.loadContentForTest(html: "")
+        settleContentBlockWebViewWork()
+
+        // The calculator can still report a height for the removed content, for example after a
+        // DOM change or when it reloads after its web content process was terminated.
+        view.calculator.heightUpdate?(.init(height: 130, placeholderId: "ph_1"))
+        settleContentBlockWebViewWork()
+
+        // 130 from the calculator includes its 20pt defaultPadding.
+        XCTAssertFalse(heights.contains(110))
+        XCTAssertEqual(heights.last, 0)
+        XCTAssertFalse(publicHeights.contains(110))
+        XCTAssertEqual(publicHeights.last, 0)
+        XCTAssertFalse(view.subviews.contains { $0 is WKWebView })
+    }
+
+    func testContentRemovedDuringRevealIsNotAttached() {
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        var heights: [Int] = []
+        view.heightCompletion = { heights.append($0) }
+        view.loadContentForTest(html: "<html><body>Content</body></html>")
+        view.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_1"))
+        view.loadContentForTest(html: "")
+        let animationsFinished = expectation(description: "reveal animation finished")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { animationsFinished.fulfill() }
+        wait(for: [animationsFinished], timeout: 3)
+
+        // 120 from the calculator includes its 20pt defaultPadding.
+        XCTAssertFalse(heights.contains(100))
+        XCTAssertFalse(view.subviews.contains { $0 is WKWebView })
+    }
+
+    func testContentShownAgainAfterItWentAway() {
+        let animationsEnabled = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(animationsEnabled) }
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        showContent(view, height: 120)
+        view.loadContentForTest(html: "")
+        settleContentBlockWebViewWork()
+
+        var heights: [Int] = []
+        view.heightCompletion = { heights.append($0) }
+        showContent(view, height: 90)
+
+        XCTAssertTrue(view.subviews.contains { $0 is WKWebView })
+        // 90 from the calculator includes its 20pt defaultPadding.
+        XCTAssertEqual(heights.first, 70)
+        XCTAssertFalse(heights.contains(0))
+        let activeHeight = view.constraints.first { $0.firstAttribute == .height && $0.isActive }?.constant
+        XCTAssertEqual(activeHeight.map { Int($0) }, heights.last)
+    }
+
+    func testNoContentNotifiesCallbacksWithoutCreatingWebViews() {
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        var heights: [Int] = []
+        var ready: Bool?
+        var noMessageCount = 0
+        view.heightCompletion = { heights.append($0) }
+        view.contentReadyCompletion = { ready = $0 }
+        view.behaviourCallback = SimpleBehaviourCallback(onNoMessageFoundAction: { _ in noMessageCount += 1 })
+
+        view.loadContentForTest(html: "")
+        settleContentBlockWebViewWork()
+
+        XCTAssertFalse(view.hasCreatedWebViews)
+        XCTAssertTrue(view.subviews.isEmpty)
+        XCTAssertTrue(heights.isEmpty)
+        XCTAssertEqual(ready, true)
+        XCTAssertEqual(noMessageCount, 1)
+    }
+
+    func testEmptyPlaceholderIdReportsNotReady() {
+        var ready: Bool?
+        let view = StaticInAppContentBlockView(placeholder: "", deferredLoad: true)
+        view.contentReadyCompletion = { ready = $0 }
+        view.load()
+        settleContentBlockWebViewWork()
+
+        XCTAssertFalse(view.hasCreatedWebViews)
+        XCTAssertEqual(ready, false)
+    }
+
+    func testEmptyPlaceholderIdNotifiesAfterInitReturns() {
+        var ready: Bool?
+        var noMessageCount = 0
+        let view = StaticInAppContentBlockView(placeholder: "")
+        view.contentReadyCompletion = { ready = $0 }
+        view.behaviourCallback = SimpleBehaviourCallback(onNoMessageFoundAction: { _ in noMessageCount += 1 })
+        settleContentBlockWebViewWork()
+
+        XCTAssertEqual(ready, false)
+        XCTAssertEqual(noMessageCount, 1)
+    }
+
+    func testActionClickAfterSkipNativeContentWentAwayReportsError() {
+        let actionUrl = "https://example.com/action"
+        var personalized = PersonalizedInAppContentBlockResponse.getSample(status: .ok, ttlSeen: Date())
+        var payload = NormalizedResult()
+        payload.actions = [ActionInfo(buttonText: "Open", actionUrl: actionUrl, actionType: .browser)]
+        personalized.htmlPayload = payload
+        let message = SampleInAppContentBlocks.getSampleIninAppContentBlocks(
+            placeholders: ["ph_1"],
+            personalized: personalized
+        )
+        var errors: [String] = []
+        var actionClickCount = 0
+        let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.skipNativeRendering = true
+        view.behaviourCallback = SimpleBehaviourCallback(
+            onErrorAction: { _, _, errorMessage in errors.append(errorMessage) },
+            onActionClickedAction: { _, _, _ in actionClickCount += 1 }
+        )
+        view.loadContentForTest(html: "<html><body>Content</body></html>", message: message)
+        view.loadContentForTest(html: "")
+        settleContentBlockWebViewWork()
+
+        view.invokeActionClick(actionUrl: actionUrl)
+
+        XCTAssertEqual(errors, ["Invalid action definition"])
+        XCTAssertEqual(actionClickCount, 0)
+    }
+
     func testPublicHeightUpdateReportsZeroWhenIntegrationStops() {
         let animationsEnabled = UIView.areAnimationsEnabled
         UIView.setAnimationsEnabled(false)
         defer { UIView.setAnimationsEnabled(animationsEnabled) }
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
         var reported: [CGFloat] = []
         let shown = expectation(description: "content height")
@@ -412,6 +607,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
         )
         var called = false
         view.publicHeightUpdate = { _ in called = true }
+        view.setContentForTest(html: "<html><body></body></html>")
 
         // Empty content: the calculator reports only its padding.
         view.calculator.heightUpdate?(.init(height: view.calculator.defaultPadding, placeholderId: "ph_1"))
@@ -441,6 +637,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
             }
         )
         view.publicHeightUpdate = { reported.append($0.height) }
+        view.setContentForTest(html: "<html><body>Content</body></html>")
 
         view.calculator.heightUpdate?(.init(height: 120, placeholderId: "ph_1"))
         wait(for: [shown], timeout: 2)
@@ -477,6 +674,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
     // stopIntegration may run its callbacks off-main; the height constraint must only change on main.
     func testIntegrationStopFromBackgroundChangesLayoutOnlyOnMain() throws {
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
         let shown = expectation(description: "content height")
         let collapsed = expectation(description: "collapsed height")
@@ -517,6 +715,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
     func testStopDuringFirstRenderDoesNotExpandBlockAgain() {
         defer { IntegrationManager.shared.isStopped = false }
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
         var reported: [CGFloat] = []
         view.publicHeightUpdate = { reported.append($0.height) }
@@ -535,6 +734,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
     func testHeightUpdateAfterStopIsIgnored() {
         defer { IntegrationManager.shared.isStopped = false }
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
         var reported: [CGFloat] = []
         view.publicHeightUpdate = { reported.append($0.height) }
@@ -573,6 +773,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
         UIView.setAnimationsEnabled(false)
         defer { UIView.setAnimationsEnabled(animationsEnabled) }
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
         var reported: [CGFloat] = []
         let shown = expectation(description: "content height")
@@ -720,6 +921,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
     func testPlaceholderAnimationAfterStopThenConfigureDoesNotExpandBlock() {
         defer { IntegrationManager.shared.isStopped = false }
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         let stopCallback = IntegrationManager.shared.onIntegrationStoppedCallbacks.last
         var reported: [CGFloat] = []
         view.publicHeightUpdate = { reported.append($0.height) }
@@ -836,6 +1038,7 @@ final class StaticInAppContentBlockViewTests: XCTestCase {
         UIView.setAnimationsEnabled(false)
         defer { UIView.setAnimationsEnabled(animationsEnabled) }
         let view = StaticInAppContentBlockView(placeholder: "ph_1", deferredLoad: true)
+        view.setContentForTest(html: "<html><body>Content</body></html>")
         var events: [String] = []
         let shown = expectation(description: "content height")
         let stopped = expectation(description: "stop completion")
