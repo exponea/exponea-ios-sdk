@@ -139,6 +139,9 @@ extension UIDevice {
             case "iPhone18,1":                                      return "iPhone 17 Pro"
             case "iPhone18,2":                                      return "iPhone 17 Pro Max"
             case "iPhone18,5":                                      return "iPhone 17e"
+            case "iPhone19,2":                                      return "iPhone 18 Pro"
+            case "iPhone19,3", "iPhone19,7":                        return "iPhone 18 Pro Max"
+            case "iPhone19,4":                                      return "iPhone Duo"
             // source of truth: https://theapplewiki.com/wiki/List_of_iPads
             case "iPad1,1":                                         return "iPad"
             case "iPad2,1", "iPad2,2", "iPad2,3", "iPad2,4":        return "iPad (2nd generation)"

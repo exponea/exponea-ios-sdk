@@ -59,6 +59,14 @@ class DevicePropertiesSpec: QuickSpec {
                 expect(UIDevice.mapDeviceIdentifier("iPhone18,1")).to(equal("iPhone 17 Pro"))
             }
 
+            // 2026 lineup. iPhone 18 Pro Max ships under two identifiers (US + Global).
+            it("maps 2026 iPhone identifiers to their marketing names") {
+                expect(UIDevice.mapDeviceIdentifier("iPhone19,2")).to(equal("iPhone 18 Pro"))
+                expect(UIDevice.mapDeviceIdentifier("iPhone19,3")).to(equal("iPhone 18 Pro Max"))
+                expect(UIDevice.mapDeviceIdentifier("iPhone19,7")).to(equal("iPhone 18 Pro Max"))
+                expect(UIDevice.mapDeviceIdentifier("iPhone19,4")).to(equal("iPhone Duo"))
+            }
+
             it("maps a known iPad Pro identifier to its marketing name") {
                 expect(UIDevice.mapDeviceIdentifier("iPad17,3")).to(equal("iPad Pro 13-inch (M5)"))
             }
