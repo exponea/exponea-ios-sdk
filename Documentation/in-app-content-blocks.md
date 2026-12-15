@@ -44,6 +44,55 @@ Use the `.reload()` method if you need to force a fresh fetch of the content blo
 placeholder.reload()
 ```
 
+### In a SwiftUI app
+
+In-app content blocks are built with UIKit, and the SDK doesn't currently provide a native SwiftUI view. To display a placeholder in a SwiftUI app, wrap the UIKit view in a `UIViewRepresentable`. For general guidance, refer to Apple's [Interfacing with UIKit](https://developer.apple.com/tutorials/swiftui/interfacing-with-uikit) tutorial.
+
+The following example wraps a `StaticInAppContentBlockView`. The SDK reports the content block's height through `publicHeightUpdate` (available from version 5.1.0), so use it to size the view in SwiftUI. The SDK calls it only once there is content to show, and once more with height `0` if that content goes away.
+
+```swift
+import SwiftUI
+import ExponeaSDK
+
+struct StaticContentBlockRepresentable: UIViewRepresentable {
+    let placeholderId: String
+    var onHeightChange: ((CGFloat) -> Void)?
+
+    func makeUIView(context: Context) -> StaticInAppContentBlockView {
+        let view = StaticInAppContentBlockView(placeholder: placeholderId, deferredLoad: true)
+        view.publicHeightUpdate = { data in
+            // Updates SwiftUI state after the current view update, not during it.
+            DispatchQueue.main.async {
+                onHeightChange?(data.height)
+            }
+        }
+        DispatchQueue.main.async {
+            view.load()
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: StaticInAppContentBlockView, context: Context) {}
+}
+
+struct ContentBlockPlaceholderView: View {
+    let placeholderId: String
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        StaticContentBlockRepresentable(
+            placeholderId: placeholderId,
+            onHeightChange: { newHeight in height = newHeight }
+        )
+        .frame(height: height)
+    }
+}
+```
+
+Use `ContentBlockPlaceholderView(placeholderId: "example_content_block")` wherever you want to show the in-app content block. For a complete working version, including a product list with in-app content blocks between rows, see the [example app](https://documentation.bloomreach.com/engagement/docs/ios-sdk-example-app).
+
+The same approach works for `CarouselInAppContentBlockView`. The example app contains a wrapper for it.
+
 ### In a table view or collection view
 
 In a [table view](https://developer.apple.com/documentation/uikit/uitableview/) or [collection view](https://developer.apple.com/documentation/uikit/uicollectionview/), use the `prepareInAppContentBlockView` method, specifying the content block's `placeholderID` and the `indexPath` of the table row or collection item where you want to add the in-app content block.
