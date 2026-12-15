@@ -156,6 +156,7 @@ After configuration, provide the Stream JWT token via `Exponea.shared.setSdkAuth
 | `inAppContentBlocksPlaceholders` | Optional | Optional |
 | `manualSessionAutoClose` | Optional | Optional |
 | `prewarmInAppContentBlocks` | Optional | Optional |
+| `inAppMessagesOfflineEnabled` | Optional | Optional |
 
 * `inAppContentBlocksPlaceholders`
   * If set, all [In-app content blocks for iOS SDK](https://documentation.bloomreach.com/engagement/docs/ios-sdk-in-app-content-blocks) will be prefetched right after the SDK is initialized.
@@ -171,6 +172,14 @@ After configuration, provide the Stream JWT token via `Exponea.shared.setSdkAuth
   * The setting applies from `configure` onward. If your app reads a placeholder's `calculator` before `configure`, the SDK can still keep one spare web view ready.
   * Set it on the `Configuration` object that you pass to `Exponea.shared.configure(with:)`. For details, see [Using a Configuration object](#using-a-configuration-object).
   * Default value: `true`
+
+* `inAppMessagesOfflineEnabled`
+  * If `true`, the SDK loads all in-app messages with their content in one request instead of the mobile bundle catalog. It also preloads their images and fonts. Once loaded, the SDK can show the messages without a network connection.
+  * As with the catalog, the SDK reloads the in-app messages cache before it shows a message if the cache is older than 30 minutes. Any tracked event triggers the reload, except push notification clicked, push notification opened, and push notification delivered. If the reload fails, for example without a network connection, the SDK shows no message for that event. Offline display works only for 30 minutes after the last successful load.
+  * It downloads more data than the catalog, which requests content only for a message that's about to be shown. For details, see [Catalog loading and delivery](https://documentation.bloomreach.com/engagement/docs/ios-sdk-in-app-messages#catalog-loading-and-delivery).
+  * Versions before 5.3.0 always behaved as if this flag were `true`. To keep that behavior after updating, set it to `true`. For details, see the [SDK version update guide](https://documentation.bloomreach.com/engagement/docs/ios-sdk-version-update#update-to-version-530-or-higher).
+  * Set it on the `Configuration` object that you pass to `Exponea.shared.configure(with:)`. For details, see [Using a Configuration object](#using-a-configuration-object).
+  * Default value: `false`.
 
 ## Configure the SDK
 
@@ -270,7 +279,7 @@ Exponea.shared.configure(
 
 > 📘 Configuration-only flags
 >
-> `regenerateDeviceIdOnAnonymize`, `prewarmInAppContentBlocks`, and similar advanced flags aren't available as parameters on `Exponea.shared.configure(_:)`. To set them, construct a `Configuration` object directly and pass it to `Exponea.shared.configure(with:)`. For details, see [Using a Configuration object](#using-a-configuration-object).
+> To set `regenerateDeviceIdOnAnonymize`, `prewarmInAppContentBlocks`, `inAppMessagesOfflineEnabled`, and similar advanced flags, create a `Configuration` object and pass it to `Exponea.shared.configure(with:)`. The `Exponea.shared.configure(_:)` method doesn't accept these flags as parameters. For details, see [Using a Configuration object](#using-a-configuration-object).
 
 #### Stream/{user.dh} examples
 
@@ -348,7 +357,7 @@ Exponea.shared.setSdkAuthToken("YOUR_STREAM_JWT_TOKEN")
 
 #### Using a Configuration object
 
-`regenerateDeviceIdOnAnonymize`, `prewarmInAppContentBlocks`, and similar advanced flags aren't available as parameters on `Exponea.shared.configure(_:)`. To set them, construct a `Configuration` object directly and pass it to `Exponea.shared.configure(with:)`.
+To set `regenerateDeviceIdOnAnonymize`, `prewarmInAppContentBlocks`, `inAppMessagesOfflineEnabled`, and similar advanced flags, create a `Configuration` object and pass it to `Exponea.shared.configure(with:)`. The `Exponea.shared.configure(_:)` method doesn't accept these flags as parameters.
 
 Project/{user.mkg}:
 
@@ -399,6 +408,20 @@ let configuration = try Configuration(
     ),
     appGroup: "YOUR APP GROUP",
     prewarmInAppContentBlocks: false // default `true`
+)
+Exponea.shared.configure(with: configuration)
+```
+
+To load all in-app messages with content so they can be shown without a network connection, enable the offline mode:
+
+``` swift
+let configuration = try Configuration(
+    integrationConfig: Exponea.ProjectSettings(
+        projectToken: "YOUR PROJECT TOKEN",
+        authorization: .token("YOUR ACCESS TOKEN")
+    ),
+    appGroup: "YOUR APP GROUP",
+    inAppMessagesOfflineEnabled: true // default `false`
 )
 Exponea.shared.configure(with: configuration)
 ```

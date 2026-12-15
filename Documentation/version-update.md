@@ -17,6 +17,27 @@ This guide will help you upgrade your Exponea SDK to the latest major version.
 
 For the steps, see [Migrate from CocoaPods to Swift Package Manager](https://documentation.bloomreach.com/engagement/docs/ios-sdk-setup#migrate-from-cocoapods-to-swift-package-manager).
 
+## Update to version 5.3.0 or higher
+
+Starting with version 5.3.0, the SDK loads in-app messages from a catalog by default. The catalog lists every in-app message of the project without content. The SDK requests a message's content only when an event triggers the message.
+
+This changes how the SDK handles in-app messages without a network connection. Earlier versions downloaded all in-app messages targeted at the current customer, with their content, so the SDK could show them offline. Now the SDK shows a catalog message offline only if it already loaded the message's content in the current app session.
+
+To keep the previous behavior, set `inAppMessagesOfflineEnabled` to `true`:
+
+```swift
+let configuration = try Configuration(
+    integrationConfig: Exponea.ProjectSettings(
+        projectToken: "YOUR PROJECT TOKEN",
+        authorization: .token("YOUR ACCESS TOKEN")
+    ),
+    inAppMessagesOfflineEnabled: true
+)
+Exponea.shared.configure(with: configuration)
+```
+
+For details, see [Catalog loading and delivery](https://documentation.bloomreach.com/engagement/docs/ios-sdk-in-app-messages#catalog-loading-and-delivery).
+
 ## Update from version 3.x.x to 4.x.x
 
 Version 4.0.0 introduces support for {user.dh} [event stream](https://documentation.bloomreach.com/data-hub/docs/event-streams) integration as an alternative to the existing Project/{user.mkg} integration. The `configure` method now accepts either `Exponea.ProjectSettings` or the new `Exponea.StreamSettings` via the `IntegrationType` protocol.

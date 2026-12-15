@@ -64,7 +64,8 @@ Run the app to open the **SDK Configuration** screen. The fields change dependin
 4. Enter the **API Base URL** (API base URL for the {user.br} platform).
 5. **Optional:** Enter an email address hard ID in the **Registered Customer ID** field to identify the customer. Leave blank for anonymous tracking.
 6. **Optional:** Enter an **Application ID** if your {user.mkg} project supports multiple mobile apps. If you leave this blank, the SDK uses the default value `default-application`. For more details, see [Configuration for iOS SDK](https://documentation.bloomreach.com/engagement/docs/ios-sdk-configuration).
-7. Click **Start** to [initialize the SDK](https://documentation.bloomreach.com/engagement/docs/ios-sdk-setup#initialize-the-sdk).
+7. **Optional:** Turn on **In-app messages offline mode** to set [`inAppMessagesOfflineEnabled`](https://documentation.bloomreach.com/engagement/docs/ios-sdk-configuration). The SDK then loads all in-app messages with content instead of the catalog, so they can be shown without a network connection.
+8. Click **Start** to [initialize the SDK](https://documentation.bloomreach.com/engagement/docs/ios-sdk-setup#initialize-the-sdk).
 
 The **Clear Local Data** button invokes `Exponea.shared.clearLocalCustomerData(appGroup:)` to delete all locally stored data without initializing the SDK. It also clears the values the app saved from the form.
 
