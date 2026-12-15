@@ -13,6 +13,22 @@ content:
 >
 > Refer to the [SDK version update guide for iOS SDK](https://documentation.bloomreach.com/engagement/docs/ios-sdk-version-update) for details on updating to the next major version.
 
+## Release Notes for 5.3.0
+#### December 15, 2026
+* Added:
+  * Adds `Configuration.inAppMessagesOfflineEnabled` (default `false`). Pass `inAppMessagesOfflineEnabled: true` when you create the `Configuration` to load all in-app messages for the current customer with their content up front. The SDK can then show them without a network connection, as in earlier versions.
+  * Adds a SwiftUI section to the in-app content blocks documentation, including an example that wraps `StaticInAppContentBlockView` in a `UIViewRepresentable`.
+
+* Changed:
+  * Changes how the SDK loads in-app messages. For details, see the [SDK version update guide](https://documentation.bloomreach.com/engagement/docs/ios-sdk-version-update#update-to-version-530-or-higher).
+    * Loads in-app messages from a catalog that has no content. When an event triggers a message, the SDK requests its content, and the server applies the audience filter and A/B test at that moment. This reduces the data downloaded up front.
+    * Without a network connection, a message whose content isn't loaded yet isn't shown. To keep the previous behavior, pass `inAppMessagesOfflineEnabled: true` when you create the `Configuration`.
+
+* Fixed:
+  * Fixes `StaticInAppContentBlockView` keeping old content, sizes, or actions after its content changed or went away. The view now collapses to zero height, ignores late height updates, and reports an error to `onError` for actions on removed content.
+  * Fixes a `notification_state` event with "Permission denied" being tracked on every app launch when push notification permission isn't granted and `requirePushAuthorization` is `true` (the default). The SDK now tracks the denied state according to `tokenTrackFrequency`. With `onTokenChange`, it tracks the state only when the token or the permission changes, or after 30 days. With `daily`, it tracks the state once per day. With `everyLaunch`, it tracks the state once per launch, as before.
+  * Fixes `device_model` reporting the raw hardware identifier instead of the marketing name on iPhone 18 Pro, iPhone 18 Pro Max, and iPhone Duo.
+
 ## Release Notes for 5.2.0
 #### December 03, 2026
 * Changed:
